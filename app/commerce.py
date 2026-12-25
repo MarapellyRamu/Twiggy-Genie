@@ -1,8 +1,13 @@
-import math, time, secrets, re
+import math
+import re
+import secrets
+import time
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
-from .db import Restaurant, Dish, Order, Problem
+
+from .db import Dish, Order, Problem, Restaurant
 from .seed import ALL, CITIES
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
@@ -81,7 +86,7 @@ def compatible(d, diet, avoid):
 def travel(r, p, center):
     lat, lng = (
         (p["lat"], p["lng"])
-        if p.get("lat") != None and p.get("lng") != None
+        if p.get("lat") is not None and p.get("lng") is not None
         else center
     )
     km = 111.2 * math.hypot(

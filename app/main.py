@@ -1,20 +1,25 @@
-import time, threading, collections, asyncio
+import asyncio
+import collections
+import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, Request, HTTPException
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import Headers
-from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
-from pydantic import BaseModel, Field, ValidationError, ConfigDict
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from .db import engine, User, Token, bearer, account, issue, digest, Problem, Dish
-from .commerce import Profile, invalidate, cart, orders
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+
+from .commerce import Profile, cart, invalidate, orders
+from .db import Dish, Problem, Token, User, account, bearer, digest, engine, issue
 from .tools import mcp, registry
 
 transport = mcp.streamable_http_app()
@@ -210,7 +215,7 @@ async def events():
 
 @app.post("/api/chat")
 async def chat(body: dict):
-    from .agent import respond, Turn
+    from .agent import Turn, respond
 
     try:
         turn = Turn(**body)

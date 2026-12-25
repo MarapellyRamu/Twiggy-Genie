@@ -1,10 +1,12 @@
-from typing import Annotated, Literal
 import os
+from typing import Annotated
+
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, validate_call
+
 from . import commerce as c
-from .db import account, Problem
+from .db import Problem, account
 
 origin = os.getenv("PUBLIC_ORIGIN", "http://localhost:8000").rstrip("/")
 mcp = FastMCP(
@@ -54,10 +56,22 @@ class Receipt(BaseModel):
     cart: Basket
 
 
+class Kitchen(BaseModel):
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    rating: float
+    open_hours: str
+    is_open: bool
+    price_band: int
+    travel_minutes: int
+
+
 class Result(BaseModel):
     ok: bool = True
     error: str | None = None
-    restaurants: list[dict] | None = None
+    restaurants: list[Kitchen] | None = None
     dishes: list[Line] | None = None
     cart: Basket | None = None
     order: Receipt | None = None
@@ -175,3 +189,35 @@ def cancel_order(
 ) -> Result:
     """Cancel the specified order_id only if explicitly requested and still PLACED or ACCEPTED."""
     return run(c.orders, order_id, True)
+
+
+def constrain(s, u, budget, eta, diet, avoid):
+    lim = u.limits.copy()
+    if budget is not None:
+        lim["budget"] = budget
+    if eta is not None:
+        lim["eta"] = eta
+    if diet:
+        lim["diets"] = sorted(set(lim.get("diets", [])) | {diet})
+    try:
+        lim["avoid"] = sorted(set(lim.get("avoid", [])) | set(c.normalize(avoid or [])))
+    except ValueError:
+        raise Problem("unknown_allergen")
+    u.limits = lim
+    c.invalidate(u)
+    try:
+        return dict(cart=c.cart(s, u))
+    except Problem:
+        u.cart = {}
+        return dict(cart=c.cart(s, u), error="incompatible_cart_cleared", ok=False)
+
+
+@tool
+def set_constraints(
+    budget: Annotated[int, Field(gt=0, le=100000)] | None = None,
+    eta: Annotated[int, Field(gt=0)] | None = None,
+    diet: c.Diet | None = None,
+    avoid: list[str] | None = None,
+) -> Result:
+    """Set current order budget (INR) or maximum eta minutes, add diet and avoid allergens. Cannot relax profile. Clears incompatible cart."""
+    return run(constrain, budget, eta, diet, avoid)
