@@ -4,7 +4,7 @@ Marapelly Ramu · AccioJob India AI Open 2026 · AI Engineer Build
 
 Order simulated food in six Indian cities using Genie or a Streamable HTTP MCP client. Both use the same authenticated tools for menu discovery, cart edits, review, checkout, tracking and cancellation. There are no payments or real deliveries.
 
-**Local build verified. Public release pending.** [Target repository](https://github.com/MarapellyRamu/Twiggy-Genie) is public. The local commits still need an authorized push. No verified Vercel URL or live Groq score exists yet. See [progress and test matrix](PROGRESS.md), [architecture](ARCHITECTURE.md), [walkthrough](INTERVIEW_PREP.md) and [AI disclosure](AI_USAGE.md).
+**Local build verified. Public release pending.** [Target repository](https://github.com/MarapellyRamu/Twiggy-Genie) is public. The local commits still need an authorized push. Groq tool calling and Neon storage have been exercised. A public Vercel URL is still pending. See [progress and test matrix](PROGRESS.md), [architecture](ARCHITECTURE.md), [walkthrough](INTERVIEW_PREP.md) and [AI disclosure](AI_USAGE.md).
 
 ## Reproduce on Windows
 
@@ -22,7 +22,7 @@ npm.cmd run build --prefix web
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Visit [the local app](http://127.0.0.1:8000). The API serves the compiled React/TypeScript, Tailwind and Vite frontend. Rebuild and restart after frontend edits. Python runtime dependencies are pinned separately in requirements.txt. The optional local Compose setup uses a named PostgreSQL 17 volume. Set a random URL-safe POSTGRES_PASSWORD in .env then run `docker compose up --build`. Compose configuration passed validation but the Docker engine was offline here.
+The setup above assumes a fresh SQLite configuration. If .env already points to a provisioned Neon database, skip migration and seed commands unless explicitly provisioning that target. Visit [the local app](http://127.0.0.1:8000). The API serves the compiled React/TypeScript, Tailwind and Vite frontend. Rebuild and restart after frontend edits. Python runtime dependencies are pinned separately in requirements.txt. The optional local Compose setup uses a named PostgreSQL 17 volume. Set a random URL-safe POSTGRES_PASSWORD in .env then run `docker compose up --build`. Compose configuration passed validation but the Docker engine was offline here.
 
 ### Dataset
 
@@ -34,7 +34,7 @@ The archive has 120 restaurants, 111 open, 3,000 dishes and 40 intents. There ar
 
 Create your own test login with a unique synthetic email, password of at least eight characters, Bengaluru, a simulated address, vegetarian diet and peanut exclusion. Set a ₹10,000 cap to exercise large orders. Search for dosa, inspect a restaurant menu, add a dish and say “Make it two”. Review the total, delivery details and tool trace. Confirm and open Orders. Cancel within two minutes. A quantity with total above ₹2,000 requires two separate approvals. Sign out in Preferences and sign in again to inspect history.
 
-The server reads the root .env. Enter your own key directly after `GROQ_API_KEY=` in that file and restart. Never put it in chat, client code, VITE variables or Git. GROQ_MODEL defaults to openai/gpt-oss-120b. [Groq documents tool use](https://console.groq.com/docs/model/openai/gpt-oss-120b) and [account limits](https://console.groq.com/docs/rate-limits). Model availability and reliability on the participant's account still need live verification. With no key the chat labels its limited rule-based mode **Basic search · AI offline**. Provider errors interrupt the turn. Check state before retrying.
+The server reads the root .env. Enter your own key directly after `GROQ_API_KEY=` in that file and restart. Never put it in chat, client code, VITE variables or Git. GROQ_MODEL defaults to openai/gpt-oss-120b. [Groq documents tool use](https://console.groq.com/docs/model/openai/gpt-oss-120b) and [account limits](https://console.groq.com/docs/rate-limits). The participant's account returned actual tool calls. Provider failures and availability are recorded in the evaluation reports. With no key the chat labels its limited rule-based mode **Basic search · AI offline**. Provider errors interrupt the turn. Check state before retrying.
 
 ## External MCP client
 
@@ -70,30 +70,43 @@ python -m pytest -q
 python -m pytest -s -q tests/baseline.py
 python audit_history.py
 # With the server running and an authorized Groq key
-python evaluate.py --mode live --limit 25 --pause 25
+python evaluate.py --mode live --limit 40 --pause 8
 ```
 
 The main suite builds a temporary database, runs real migrations and opens fresh headless Edge contexts if web/dist exists. The PostgreSQL variant takes TWIGGY_TEST_URL for an **empty disposable test database only**. Run `python -m pytest tests/test_api.py tests/test_agent.py tests/test_audit.py -q`. Never point it at production. Test fixtures disable Groq. Browser tests require Edge or a compatible BROWSER_CHANNEL.
 
-The live harness defaults to all 40. Each request gets a fresh identity. It checks SSE events, cart and order state against the archive, never model prose. It measures total case time including verification and excludes pauses. It counts emitted MCP tool results, sums reported prompt and completion tokens and estimates USD at $0.33 and $0.71 per million respectively, ignoring cache discounts for the default model. Update rates if changing models. No live report is written for a keyless server or zero recorded usage. Free-tier quotas may require multiple runs or pacing. See [Groq pricing](https://console.groq.com/docs/model/openai/gpt-oss-120b).
+The live harness defaults to all 40. For comparable reproduction, start a separate Uvicorn instance pointed at an empty local PostgreSQL 17 database migrated and seeded with this archive. Set DIRECT_DATABASE_URL to the local target too, to avoid migrating an external database. The live run needs a server-side Groq key. To use a separate server, pass --base with its origin. Each request gets a fresh identity. It checks SSE events, cart and order state against the archive, never model prose. It measures total case time including verification and excludes pauses. It counts emitted MCP tool results, sums reported prompt and completion tokens and estimates USD at $0.33 and $0.71 per million respectively, ignoring cache discounts for the default model. Update rates if changing models. No live report is written for a keyless server or zero recorded usage. Free-tier quotas may require multiple runs or pacing. See [Groq pricing](https://console.groq.com/docs/model/openai/gpt-oss-120b).
 
 | Run | Cases passed | Detected constraint violations | Mean tools | Mean seconds | LLM usage |
 |---|---:|---:|---:|---:|---|
 | [Initial basic mode](artifacts/basic-initial.json) | 30/40 | 0 | 2.375 | 1.587 | None |
-| [Updated basic mode](artifacts/basic.json) | 34/40 | 0 | 2.625 | 0.334 | None |
-| Live Groq | 0 attempted | Unknown | Unknown | Unknown | Unverified |
+| [Earlier basic mode](artifacts/basic-prelive.json) | 34/40 | 0 | 2.625 | 0.334 | None |
+| [Final basic mode](artifacts/basic.json) | 35/40 | 0 | 3.050 | 0.679 | None |
+| [Groq first pass](artifacts/live-initial.json) | 25/40 | 0 | 2.925 | 1.592 | 30,690 tokens, estimated USD 0.011264 |
+| [Groq full rerun](artifacts/live.json) | 34/40 | 0 | 3.175 | 1.807 | 33,149 tokens, estimated USD 0.012174 |
 
-Basic mode is a regression exercise, excluded from M6. It now parses quantities and prepares reviews. Case 5 conflicts with its ₹400 profile cap. Case 6 names a restaurant absent from the archive. Cases 15 and 29 returned no matching chicken biryani and cases 20 and 34 returned no qualifying dessert. The checker penalizes empty results on those tasks. It checks constrained behavior and selected dish details, not every nuance of recommendation quality. The 40 entries include repeated texts. These checks cannot cover every possible input.
+The full rerun scored **34/40 (85%)** with provider usage recorded on every case. Both live runs used Groq openai/gpt-oss-120b, FastAPI, the real SDK client and MCP endpoint, and disposable PostgreSQL 17 on the development machine. These times are not public Vercel or Neon benchmarks. The first run paused 8 seconds between cases and the rerun paused 6.5 seconds. Estimated usage cost is a list-price calculation, not a bill. Basic mode is excluded from M6.
+
+The first run recorded three provider errors without usage (16, 22 and 37). A rejected tool generation now permits one corrective retry. A generic meal phrase no longer becomes a literal menu filter (2). Requests conflicting with a known ingredient exclusion now trigger safe alternatives (3, 12, 19, 26, 33 and 40). All those cases passed on the rerun. Groq output can vary even at temperature zero. No score was retroactively changed.
+
+| Strict miss | Evidence and response |
+|---|---|
+| 5 | Pune lacks paneer biryani. The saved ₹400 cap permits only ₹40 per portion for ten, so a review above ₹2,000 is impossible. Keep the cap. Double approval is separately tested with an eligible cart. |
+| 6 | Spice House 7 is absent. The rerun asked for clarification. A subsequent change checks the supplied kitchen first. The [isolated live follow-up](artifacts/live-followup.json) returned six alternatives without changing the cart or placing an order. This result is outside the full score. |
+| 15, 29 | No exact chicken biryani in Delhi or Pune. Alternatives require user selection. These cases cannot produce the requested two-portion review. |
+| 20, 34 | No matching dessert in Mumbai or Hyderabad under ₹150 for the profile. Mumbai had alternatives. Hyderabad had none within the filters. |
+
+The checker compares selected constraints, state and tool behavior. It does not judge every nuance of recommendation quality. The official set includes repeated prompts with different profiles. No real purchase occurs. All 40 rerun histories were empty before consent.
 
 ## Production on Vercel
 
 Use only the participant's authorized accounts. Do not reuse another person's sessions. No automatic cloud provisioning or deployment occurs in this repository.
 
-1. In an owned free Neon project obtain the pooled runtime URL and the direct URL for the same empty database. Keep TLS options including sslmode=require or stronger. In local .env set DATABASE_URL to the pooled URL and DIRECT_DATABASE_URL to the direct URL, using postgresql:// or postgresql+psycopg://. Confirm ownership and target before running `alembic upgrade head` and `python -m app.seed`. Alembic uses the direct URL, seeding uses the runtime URL. Restore local SQLite settings after provisioning. See [Neon connection guidance](https://neon.com/docs/connect/connection-pooling).
+1. The participant's Neon database is already migrated and seeded. For a new environment, in an owned free Neon project obtain the pooled runtime URL and the direct URL for the same empty database. Keep TLS options including sslmode=require or stronger. In local .env set DATABASE_URL to the pooled URL and DIRECT_DATABASE_URL to the direct URL, using postgresql:// or postgresql+psycopg://. Confirm ownership and target before running `alembic upgrade head` and `python -m app.seed`. Alembic uses the direct URL, seeding uses the runtime URL. Restore local SQLite settings after provisioning. See [Neon connection guidance](https://neon.com/docs/connect/connection-pooling).
 2. After reviewing the secret scan and authorizing the GitHub identity MarapellyRamu, push main to the target repository without rewriting history. Import that repository in the participant's own Vercel account. Select FastAPI at repository root, Python 3.13, Node 24 and Fluid compute. vercel.json runs the web build into public for CDN delivery. Do not set a separate frontend root.
 3. Set production server variables DATABASE_URL (pooled Neon), PRODUCTION=1, GROQ_API_KEY, GROQ_MODEL and PUBLIC_ORIGIN (the exact HTTPS production origin without a path). If omitted on Vercel, PUBLIC_ORIGIN uses VERCEL_PROJECT_PRODUCTION_URL. Do not upload .env or DIRECT_DATABASE_URL. Rebuild if the host changes. Keep production accessible without preview protection. Never disable protection for unrelated projects.
 4. Verify the production origin in a fresh browser and run `python probe.py https://YOUR-PRODUCTION-HOST`. Check /health, /mcp, /api/eval/token, SSE first response, subsequent approvals, cancellation, and persistence after a cold start. The production URL is pending. Monitor quotas through 31 January 2027. The free tiers do not guarantee uptime.
 
-[FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi) and [MCP deployment](https://vercel.com/docs/mcp/build) describe the function model. Our duration is 90 seconds, within the documented 300-second Hobby Fluid compute ceiling. [Plan limits](https://vercel.com/docs/functions/limitations) still apply. Only the schema and local builds have been verified. Known limitations include an approximate ETA, one restaurant per cart, bounded history, basic-mode vocabulary, uncertain free-tier availability and no real delivery.
+[FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi) and [MCP deployment](https://vercel.com/docs/mcp/build) describe the function model. Our duration is 90 seconds, within the documented 300-second Hobby Fluid compute ceiling. [Plan limits](https://vercel.com/docs/functions/limitations) still apply. Vercel configuration schema and local builds passed. Neon migrations, seed and MCP search passed from a local host. Public Vercel execution is unverified. Known limitations include an approximate ETA, one restaurant per cart, bounded history, basic-mode vocabulary, uncertain free-tier availability and no real delivery.
 
 AI-assisted implementation and tests are disclosed in [AI_USAGE.md](AI_USAGE.md).

@@ -1,0 +1,26 @@
+{
+  "id": 6,
+  "backend": "local SQLite",
+  "mode": "live",
+  "model": "openai/gpt-oss-120b",
+  "tokens": 812,
+  "latency_s": 2.451,
+  "suggestions": [
+    "D2106",
+    "D2556",
+    "D1066",
+    "D1054",
+    "D1511",
+    "D0769"
+  ],
+  "alternative": true,
+  "order_count": 0,
+  "cart_total": 0,
+  "violations": [],
+  "failures": [],
+  "tools": [
+    "view_cart",
+    "search_restaurants",
+    "search_restaurants"
+  ]
+}
