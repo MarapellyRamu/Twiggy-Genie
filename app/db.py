@@ -1,0 +1,90 @@
+import os, time, hashlib, secrets
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dotenv import load_dotenv
+from sqlalchemy import create_engine, JSON, ForeignKey, select, text, Float
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
+
+load_dotenv()
+url = os.getenv("DATABASE_URL", "sqlite:///twiggy.db").replace(
+    "postgresql://", "postgresql+psycopg://", 1
+)
+if os.getenv("PRODUCTION") == "1" and not url.startswith("postgresql+psycopg://"):
+    raise RuntimeError("PostgreSQL required")
+engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Restaurant(Base):
+    __tablename__ = "restaurants"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    info: Mapped[dict] = mapped_column(JSON)
+
+
+class Dish(Base):
+    __tablename__ = "dishes"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    info: Mapped[dict] = mapped_column(JSON)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str | None] = mapped_column(unique=True)
+    password: Mapped[str | None]
+    profile: Mapped[dict] = mapped_column(JSON)
+    cart: Mapped[dict] = mapped_column(JSON, default=dict)
+    limits: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(default=0)
+    preview: Mapped[dict] = mapped_column(JSON, default=dict)
+    chat: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Token(Base):
+    __tablename__ = "tokens"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    owner: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    expires: Mapped[float] = mapped_column(Float(53))
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    owner: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created: Mapped[float] = mapped_column(Float(53))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    cancelled: Mapped[bool] = mapped_column(default=False)
+
+
+class Problem(ValueError):
+    pass
+
+
+bearer = ContextVar("bearer", default="")
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def issue(s, u):
+    s.flush()
+    value = secrets.token_urlsafe(32)
+    s.add(Token(digest=digest(value), owner=u.id, expires=time.time() + 86400))
+    return {"token": value}
+
+
+@contextmanager
+def account(write=True):
+    with Session(engine) as s, s.begin():
+        if write and engine.dialect.name == "sqlite":
+            s.execute(text("BEGIN IMMEDIATE"))
+        t = s.get(Token, digest(bearer.get()))
+        if not t or t.expires <= time.time():
+            raise Problem("unauthorized")
+        u = s.get(User, t.owner, with_for_update=write)
+        yield s, u

@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Twiggy
+twiggy.zip
+twiggy_genie_v1/
+*.db*
+*.log
+node_modules/
+web/dist/
+.env
+!.env.example
+.browser/
