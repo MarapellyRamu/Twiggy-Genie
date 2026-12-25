@@ -1,0 +1,14 @@
+.git
+.venv
+.env*
+*.db*
+*.log
+twiggy.zip
+twiggy_genie_v1
+artifacts
+web/dist
+web/node_modules
+tests
+**/__pycache__
+public
+

@@ -100,19 +100,31 @@ SAFE = {
 
 async def completion(messages, specs):
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
-        r = await client.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
-            json=dict(
-                model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
-                messages=messages,
-                tools=specs,
-                temperature=0,
-                tool_choice="required",
-            ),
-        )
-        r.raise_for_status()
-        return r.json()
+        for attempt in range(2):
+            try:
+                r = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
+                    json=dict(
+                        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+                        messages=messages,
+                        tools=specs,
+                        temperature=0,
+                        tool_choice="required",
+                    ),
+                )
+            except (httpx.TimeoutException, httpx.NetworkError):
+                if attempt:
+                    raise
+                await asyncio.sleep(0.5)
+                continue
+            if not attempt and r.status_code in (429, 502, 503, 504):
+                delay = float(r.headers.get("retry-after", "1"))
+                if 0 <= delay <= 5:
+                    await asyncio.sleep(delay)
+                    continue
+            r.raise_for_status()
+            return r.json()
 
 
 def public(r):
@@ -202,13 +214,16 @@ async def drive(turn, token):
     text = turn.text.lower().strip(" .!")
     history, profile = await asyncio.to_thread(context)
     results = []
-    url = (
-        os.getenv("INTERNAL_URL", "http://127.0.0.1:" + os.getenv("PORT", "8000"))
-        + "/mcp"
-    )
+    from .main import app
+    from .tools import origin
+
+    url = origin + "/mcp"
     async with (
         httpx.AsyncClient(
-            headers={"Authorization": "Bearer " + token}, trust_env=False, timeout=15
+            transport=httpx.ASGITransport(app=app),
+            headers={"Authorization": "Bearer " + token},
+            trust_env=False,
+            timeout=15,
         ) as client,
         streamable_http_client(url, http_client=client) as (r, w, _),
         ClientSession(r, w) as session,
@@ -236,13 +251,15 @@ async def drive(turn, token):
             "yes, confirm",
             "confirm the order",
         ):
-            key = turn.confirmation_id or (history[-1]["review"] if history else None)
+            key = history[-1]["review"] if history else None
             if history and history[-1].get("stage") == 2 and text != "confirm again":
                 yield event(
                     message="This needs a separate approval. Say Confirm again."
                 )
                 return
-            if not key:
+            if not key or (
+                turn.confirmation_id is not None and turn.confirmation_id != key
+            ):
                 yield event(message="Preview your cart first.")
                 return
             yield await invoke("place_order", dict(confirmation_id=key))

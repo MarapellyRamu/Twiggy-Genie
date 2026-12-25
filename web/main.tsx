@@ -383,7 +383,14 @@ function Home() {
       await tool("view_cart");
     });
     const ac = new AbortController();
-    stream("events", history, undefined, ac.signal).catch(() => {
+    async function follow() {
+      while (!ac.signal.aborted) {
+        await stream("events", history, undefined, ac.signal);
+        if (!ac.signal.aborted)
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+    follow().catch(() => {
       if (!ac.signal.aborted)
         fail("Live tracking paused. Reopen Orders for updates.");
     });

@@ -18,7 +18,10 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
-from app.db import Base, url
+import os
+from app.db import Base, url, connection_options
+url=(os.getenv("DIRECT_DATABASE_URL") or url).replace("postgresql://","postgresql+psycopg://",1)
+connection_options(url)
 config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 target_metadata = Base.metadata
 

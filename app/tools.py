@@ -1,22 +1,42 @@
 import os
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, validate_call
 
 from . import commerce as c
-from .db import Problem, account
+from .db import Problem, account, vercel
 
-origin = os.getenv("PUBLIC_ORIGIN", "http://localhost:8000").rstrip("/")
+origin = (
+    os.getenv("PUBLIC_ORIGIN")
+    or (
+        "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
+        if vercel
+        else "http://localhost:8000"
+    )
+).rstrip("/")
+parsed = urlsplit(origin)
+if (
+    parsed.path
+    or parsed.username
+    or parsed.query
+    or parsed.fragment
+    or not parsed.hostname
+    or parsed.scheme not in (["https"] if vercel else ["https", "http"])
+):
+    raise RuntimeError("Invalid PUBLIC_ORIGIN")
 mcp = FastMCP(
     "Twiggy Genie",
     stateless_http=True,
     json_response=True,
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=["localhost:*", "127.0.0.1:*", origin.split("//")[-1]],
-        allowed_origins=[origin, "http://127.0.0.1:8000"],
+        allowed_hosts=[parsed.netloc]
+        if vercel
+        else ["localhost:*", "127.0.0.1:*", parsed.netloc],
+        allowed_origins=[origin] if vercel else [origin, "http://127.0.0.1:8000"],
     ),
 )
 

@@ -93,7 +93,7 @@ def grade(case, events, cart, orders, ds, rs):
     return sorted(issues), sorted(failures)
 
 
-def run(base, mode):
+def run(base, mode, limit=40, pause=0):
     restaurants, dishes, cases = data()
     ds = {d["id"]: d for d in dishes}
     rs = {r["id"]: r for r in restaurants}
@@ -101,7 +101,9 @@ def run(base, mode):
     dest = Path("artifacts") / (mode + ".json")
     dest.parent.mkdir(exist_ok=True)
     with httpx.Client(base_url=base, timeout=85, trust_env=False) as client:
-        for case in cases:
+        for case in cases[:limit]:
+            if rows and pause:
+                time.sleep(pause)
             events = []
             start = time.perf_counter()
             issues, failures = [], []
@@ -180,6 +182,8 @@ def run(base, mode):
                 )
             )
             print(case["id"], issues, failures, flush=True)
+    if mode == "live" and not any(x["input_tokens"] + x["output_tokens"] for x in rows):
+        raise SystemExit("No live model usage recorded. No live score.")
     report = dict(
         mode=mode,
         count=len(rows),
@@ -198,5 +202,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8000")
     parser.add_argument("--mode", choices=["live", "basic"], default="live")
+    parser.add_argument("--limit", type=int, choices=range(1, 41), default=40)
+    parser.add_argument(
+        "--pause",
+        type=float,
+        default=25,
+        help="Seconds between independent cases, excluded from latency",
+    )
     args = parser.parse_args()
-    run(args.base, args.mode)
+    run(args.base, args.mode, args.limit, args.pause)

@@ -2,7 +2,6 @@ import asyncio
 import collections
 import threading
 import time
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -11,30 +10,73 @@ from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
+from starlette.routing import Route
 
 from .commerce import Profile, cart, invalidate, orders
-from .db import Dish, Problem, Token, User, account, bearer, digest, engine, issue
+from .db import (
+    Dish,
+    Problem,
+    RequestCount,
+    Token,
+    User,
+    account,
+    bearer,
+    digest,
+    engine,
+    issue,
+)
 from .tools import mcp, registry
 
-transport = mcp.streamable_http_app()
+mcp.streamable_http_app()
 
 
-@asynccontextmanager
-async def lifespan(app):
-    async with mcp.session_manager.run():
-        yield
+class MCPRoute:
+    """One SDK transport lifetime per HTTP request, including cold invocations."""
+
+    async def __call__(self, scope, receive, send):
+        manager = StreamableHTTPSessionManager(
+            app=mcp.session_manager.app,
+            json_response=True,
+            stateless=True,
+            security_settings=mcp.settings.transport_security,
+            max_request_body_size=131072,
+        )
+        async with manager.run():
+            await manager.handle_request(scope, receive, send)
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI()
 hasher = PasswordHasher()
 hits = collections.OrderedDict()
 lock = threading.Lock()
+
+
+LIMITS = {"auth": 20, "eval": 100, "chat": 60}
+
+
+def shared_limit(ip, group):
+    from sqlalchemy import delete
+    from sqlalchemy.dialects.postgresql import insert
+
+    minute = int(time.time() / 60)
+    query = insert(RequestCount).values(
+        key=digest(f"{ip}/{group}/{minute}"), minute=minute, count=1
+    )
+    query = query.on_conflict_do_update(
+        index_elements=["key"], set_={"count": RequestCount.count + 1}
+    ).returning(RequestCount.count)
+    with engine.begin() as conn:
+        count = conn.scalar(query)
+        if count == 1:
+            conn.execute(delete(RequestCount).where(RequestCount.minute < minute - 2))
+        return count <= LIMITS[group]
 
 
 def allowed(ip, path):
@@ -47,7 +89,7 @@ def allowed(ip, path):
             hits.popitem(last=False)
         while q and q[0] < now - 60:
             q.popleft()
-        if len(q) >= ({"auth": 20, "eval": 100, "chat": 60}.get(path, 900)):
+        if len(q) >= LIMITS.get(path, 900):
             return False
         q.append(now)
         return True
@@ -80,10 +122,16 @@ class Gate:
             "/api/eval/token": "eval",
             "/api/chat": "chat",
         }.get(path, "general")
-        if not allowed(scope["client"][0], group):
+        ip = (scope.get("client") or ("unknown",))[0]
+        if not allowed(ip, group) or (
+            group in LIMITS
+            and engine.dialect.name == "postgresql"
+            and not await run_in_threadpool(shared_limit, ip, group)
+        ):
             return await fail(429, "slow_down")(scope, receive, send)
         headers = Headers(scope=scope)
-        if int(headers.get("content-length", "0")) > 131072:
+        length = headers.get("content-length", "0")
+        if not length.isdecimal() or len(length) > 8 or int(length) > 131072:
             return await fail(413, "too_large")(scope, receive, send)
         scheme, _, value = headers.get("authorization", "").partition(" ")
         ctx = bearer.set(value if scheme.lower() == "bearer" else "")
@@ -93,7 +141,38 @@ class Gate:
                     await run_in_threadpool(auth)
                 except Problem:
                     return await fail(401, "unauthorized")(scope, receive, send)
-            await self.app(scope, receive, send)
+            if scope["method"] in ("POST", "PUT", "PATCH"):
+                data = bytearray()
+                while True:
+                    msg = await receive()
+                    if msg["type"] == "http.disconnect":
+                        return
+                    if len(data) + len(msg.get("body", b"")) > 131072:
+                        return await fail(413, "too_large")(scope, receive, send)
+                    data.extend(msg.get("body", b""))
+                    if not msg.get("more_body"):
+                        break
+                consumed = False
+
+                async def buffered():
+                    nonlocal consumed
+                    if consumed:
+                        return await receive()
+                    consumed = True
+                    return dict(type="http.request", body=bytes(data), more_body=False)
+
+                reader = buffered
+            else:
+                reader = receive
+
+            async def no_store(msg):
+                if msg["type"] == "http.response.start":
+                    msg.setdefault("headers", []).append(
+                        (b"cache-control", b"private, no-store")
+                    )
+                await send(msg)
+
+            await self.app(scope, reader, no_store)
         finally:
             bearer.reset(ctx)
 
@@ -204,7 +283,7 @@ async def events():
             return orders(s, u)["orders"]
 
     async def feed():
-        while True:
+        for _ in range(4):
             yield "data: " + json.dumps(await run_in_threadpool(recent)) + "\n\n"
             await asyncio.sleep(10)
 
@@ -228,6 +307,6 @@ async def chat(body: dict):
     )
 
 
-app.router.routes.extend(transport.routes)
+app.router.routes.append(Route("/mcp", MCPRoute()))
 if Path("web/dist/index.html").exists():
     app.mount("/", StaticFiles(directory="web/dist", html=True))

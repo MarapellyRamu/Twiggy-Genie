@@ -16,6 +16,9 @@ os.environ.update(
     DATABASE_URL=os.getenv("TWIGGY_TEST_URL")
     or "sqlite:///" + Path(tmp.name, "test.db").resolve().as_posix(),
     PRODUCTION="0",
+    VERCEL="0",
+    DIRECT_DATABASE_URL="",
+    PUBLIC_ORIGIN="https://twiggy.example.test",
     GROQ_API_KEY="",
 )
 from app.db import engine
@@ -30,7 +33,6 @@ def server():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        os.environ["INTERNAL_URL"] = url
         svc = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         t = threading.Thread(target=svc.run, kwargs=dict(sockets=[sock]), daemon=True)
         t.start()

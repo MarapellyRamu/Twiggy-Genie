@@ -4,22 +4,54 @@ import secrets
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import JSON, Float, ForeignKey, create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 url = os.getenv("DATABASE_URL", "sqlite:///twiggy.db").replace(
     "postgresql://", "postgresql+psycopg://", 1
 )
-if os.getenv("PRODUCTION") == "1" and not url.startswith("postgresql+psycopg://"):
+vercel = os.getenv("VERCEL") == "1"
+if (vercel or os.getenv("PRODUCTION") == "1") and not url.startswith(
+    "postgresql+psycopg://"
+):
     raise RuntimeError("PostgreSQL required")
-engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+
+
+def connection_options(dsn):
+    parsed = make_url(dsn)
+    if parsed.get_backend_name() != "postgresql":
+        return {}
+    if parsed.host not in ("127.0.0.1", "localhost", "db") and parsed.query.get(
+        "sslmode"
+    ) not in {"require", "verify-ca", "verify-full"}:
+        raise RuntimeError("Remote PostgreSQL requires TLS")
+    return dict(
+        pool_size=2,
+        max_overflow=3,
+        pool_timeout=8,
+        pool_recycle=240,
+        pool_pre_ping=True,
+        connect_args=dict(prepare_threshold=None, connect_timeout=8),
+    )
+
+
+engine = create_engine(url, hide_parameters=True, **connection_options(url))
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class RequestCount(Base):
+    __tablename__ = "request_counts"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    minute: Mapped[int] = mapped_column(index=True)
+    count: Mapped[int]
 
 
 class Restaurant(Base):

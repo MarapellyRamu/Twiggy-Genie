@@ -230,5 +230,8 @@ twiggy_genie_v1/
 node_modules/
 web/dist/
 .env
+.env.*
+.vercel/
+public/
 !.env.example
 .browser/
