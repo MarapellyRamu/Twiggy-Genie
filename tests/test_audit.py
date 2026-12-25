@@ -106,3 +106,25 @@ def test_eval_requires_provider(server, user):
     h = user()
     r = server.post("/api/chat", headers=h, json={"text": "search", "live": True})
     assert "Provider key missing" in r.text and "Groq" not in r.text
+
+
+def test_retry_only_tool_generation(monkeypatch):
+    calls = []
+
+    async def fake(self, *args, **kw):
+        calls.append(len(kw["json"]["messages"]))
+        body = (
+            {"error": {"code": "tool_use_failed"}}
+            if len(calls) == 1
+            else {"usage": {"prompt_tokens": 11}}
+        )
+        return httpx.Response(
+            400 if len(calls) == 1 else 200,
+            json=body,
+            request=httpx.Request("POST", "https://example.test"),
+        )
+
+    monkeypatch.setenv("GROQ_API_KEY", "mock")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake)
+    assert asyncio.run(agent.completion([], []))["usage"]["prompt_tokens"] == 11
+    assert calls == [0, 1]

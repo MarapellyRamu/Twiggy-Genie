@@ -2,6 +2,7 @@ import asyncio
 import collections
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -95,9 +96,17 @@ def allowed(ip, path):
         return True
 
 
+chat_auth = ContextVar("chat_auth", default=None)
+
+
 def auth():
-    with account(False):
-        pass
+    with Session(engine) as session:
+        expiry = session.scalar(
+            select(Token.expires).where(Token.digest == digest(bearer.get()))
+        )
+        if not expiry or expiry <= time.time():
+            raise Problem("unauthorized")
+        return expiry
 
 
 class Gate:
@@ -135,10 +144,24 @@ class Gate:
             return await fail(413, "too_large")(scope, receive, send)
         scheme, _, value = headers.get("authorization", "").partition(" ")
         ctx = bearer.set(value if scheme.lower() == "bearer" else "")
+        parent = chat_auth.get()
+        proof = None
         try:
-            if group not in ("auth", "eval"):
+            # Only SDK calls nested in this verified chat may reuse its bearer
+            # check. No client-supplied HTTP header can create this context.
+            nested = (
+                path == "/mcp"
+                and parent
+                and parent[0] == digest(bearer.get())
+                and parent[1] > time.time()
+            )
+            if group not in ("auth", "eval") and not nested:
                 try:
-                    await run_in_threadpool(auth)
+                    if not bearer.get():
+                        raise Problem("unauthorized")
+                    expiry = await run_in_threadpool(auth)
+                    if group == "chat":
+                        proof = chat_auth.set((digest(bearer.get()), expiry))
                 except Problem:
                     return await fail(401, "unauthorized")(scope, receive, send)
             if scope["method"] in ("POST", "PUT", "PATCH"):
@@ -174,6 +197,8 @@ class Gate:
 
             await self.app(scope, reader, no_store)
         finally:
+            if proof is not None:
+                chat_auth.reset(proof)
             bearer.reset(ctx)
 
 

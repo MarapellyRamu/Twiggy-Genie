@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import JSON, Float, ForeignKey, create_engine, text
+from sqlalchemy import JSON, Float, ForeignKey, create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -119,8 +119,14 @@ def account(write=True):
     with Session(engine) as s, s.begin():
         if write and engine.dialect.name == "sqlite":
             s.execute(text("BEGIN IMMEDIATE"))
-        t = s.get(Token, digest(bearer.get()))
-        if not t or t.expires <= time.time():
+        lookup = (
+            select(User, Token.expires)
+            .join(Token, Token.owner == User.id)
+            .where(Token.digest == digest(bearer.get()))
+        )
+        if write:
+            lookup = lookup.with_for_update(of=User)
+        row = s.execute(lookup).first()
+        if not row or row.expires <= time.time():
             raise Problem("unauthorized")
-        u = s.get(User, t.owner, with_for_update=write)
-        yield s, u
+        yield s, row[0]

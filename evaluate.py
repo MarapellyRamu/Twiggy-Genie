@@ -105,6 +105,8 @@ def run(base, mode, limit=40, pause=0):
             if rows and pause:
                 time.sleep(pause)
             events = []
+            cart = {"items": [], "total": None}
+            orders = None
             start = time.perf_counter()
             issues, failures = [], []
             try:
@@ -171,6 +173,27 @@ def run(base, mode, limit=40, pause=0):
             rows.append(
                 dict(
                     id=case["id"],
+                    cart_lines=[[x["id"], x["quantity"]] for x in cart["items"]],
+                    cart_total=cart["total"],
+                    order_count=None if orders is None else len(orders),
+                    resolution=next(
+                        (
+                            k
+                            for k in ("alternative", "unavailable", "clarify")
+                            if any(x.get(k) for x in events)
+                        ),
+                        None,
+                    ),
+                    errors=[
+                        x["result"]["error"]
+                        for x in events
+                        if x.get("result", {}).get("error")
+                    ],
+                    suggestions=[
+                        d["id"]
+                        for x in events
+                        for d in (x.get("result", {}).get("dishes") or [])
+                    ],
                     passed=not issues and not failures,
                     violations=issues,
                     failures=failures,
@@ -182,6 +205,8 @@ def run(base, mode, limit=40, pause=0):
                 )
             )
             print(case["id"], issues, failures, flush=True)
+            if mode == "live":
+                Path("artifacts/live-progress.log").write_text(json.dumps(rows))
     if mode == "live" and not any(x["input_tokens"] + x["output_tokens"] for x in rows):
         raise SystemExit("No live model usage recorded. No live score.")
     report = dict(

@@ -96,3 +96,103 @@ def test_provider_failure(server, user, monkeypatch, call):
     r = server.post("/api/chat", headers=h, json={"text": "buy dinner"})
     assert "interrupted" in r.text and "private detail" not in r.text
     assert not call(h, "track_order")["orders"]
+
+
+def test_unavailable_does_not_substitute(server, user, call):
+    from app.seed import data
+
+    _, _, cases = data()
+    for index in (5, 6, 15, 20, 29, 34):
+        case = cases[index - 1]
+        h = user(**case["profile"])
+        events = send(server, h, case["text"])
+        assert any(e.get("alternative") or e.get("unavailable") for e in events), index
+        assert all(
+            e.get("tool") not in ("add_to_cart", "preview_order", "place_order")
+            for e in events
+        )
+        assert not call(h, "view_cart")["cart"]["items"]
+        assert not call(h, "track_order")["orders"]
+
+
+def test_secure_nested_request(user):
+    import asyncio, httpx
+    from app.main import app, chat_auth
+    from app.db import digest
+    from app.tools import origin
+    import time
+
+    h = user()
+
+    async def check():
+        async with httpx.AsyncClient(
+            base_url=origin, transport=httpx.ASGITransport(app=app)
+        ) as client:
+            key = chat_auth.set((digest(h["Authorization"][7:]), time.time() + 600))
+            try:
+                response = await client.post(
+                    "/mcp", headers={"Authorization": "Bearer different"}
+                )
+                assert response.status_code == 401
+                assert (await client.post("/mcp")).status_code == 401
+            finally:
+                chat_auth.reset(key)
+
+    asyncio.run(check())
+
+
+def test_allergy_and_meal_filters(server, user, monkeypatch, call):
+    async def planner(*args):
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "tool_calls": [
+                            {
+                                "function": {
+                                    "name": "search_restaurants",
+                                    "arguments": json.dumps(
+                                        {"query": "light jain lunch", "prepare": True}
+                                    ),
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setenv("GROQ_API_KEY", "mock")
+    monkeypatch.setattr(agent, "completion", planner)
+    h = user(city="Mumbai", diet="jain")
+    send(server, h, "Get me a light Jain lunch")
+    assert call(h, "view_cart")["cart"]["items"][0]["jain_friendly"]
+    h = user(city="Chennai", allergens=["shellfish"])
+    events = send(server, h, "Order prawn curry")
+    assert any(e.get("alternative") for e in events)
+    assert not call(h, "view_cart")["cart"]["items"]
+
+
+def test_named_kitchen_checked_before_clarifying(server, user, monkeypatch, call):
+    async def clarify(*args):
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "tool_calls": [
+                            {"function": {"name": "clarify", "arguments": "{}"}}
+                        ]
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setenv("GROQ_API_KEY", "mock")
+    monkeypatch.setattr(agent, "completion", clarify)
+    h = user()
+    events = send(
+        server, h, "Order from an unavailable kitchen, whatever they recommend"
+    )
+    assert sum(x.get("tool") == "search_restaurants" for x in events) == 2
+    assert any(x.get("alternative") for x in events)
+    assert not call(h, "view_cart")["cart"]["items"]
