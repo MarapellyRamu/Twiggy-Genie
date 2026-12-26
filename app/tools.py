@@ -141,6 +141,16 @@ def search_restaurants(
     min_rating: float = 0,
     max_eta: int = 100000,
     limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    match_text: Annotated[
+        str,
+        Field(
+            max_length=500,
+            description="Optional customer wording for exact dish and kitchen names or IDs",
+        ),
+    ] = "",
+    exact_price: Annotated[int, Field(ge=1, description="Exact unit price in INR")]
+    | None = None,
+    restaurant_id: Annotated[str, Field(pattern=r"^R[0-9]{3}$")] | None = None,
 ) -> Result:
     """Find open restaurants and safe dishes. query is a substring of name or cuisine, city must match profile. diet and excluded allergens only narrow results. Spice 0–5, max_price INR per dish, min_rating 0–5 for both, max_eta minutes, limit counts dishes."""
     return run(c.search, **locals())

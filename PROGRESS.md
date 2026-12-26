@@ -35,3 +35,11 @@ Only use participant-owned accounts and free capacity. Enter secrets privately a
 ## Competition description (under 600 characters)
 
 Twiggy Genie lets people find food in six cities, edit a cart and confirm simulated orders through chat or an MCP assistant. I used AI coding assistance to build a React interface, FastAPI commerce API, authenticated MCP tools and PostgreSQL transactions. The backend checks dietary restrictions, allergies, prices and consent before checkout. Next I would improve ambiguous substitutions and validate more conversations with a live model.
+
+## 26 December · cart and routing regression
+
+Production at https://twiggy-genie-blond-gamma.vercel.app served HTML, JS and CSS after the routing update. The FastAPI frontend and Vite build both use web/dist. The earlier release gate above describes the pre-deployment checkpoint.
+
+Reproduced a persisted ₹343 item being cleared by a ₹100 search. Search-only filters now avoid set_constraints. Explicit additions take precedence over a find prefix. Named dishes, kitchens and exact prices are resolved before ranking. Chat verifies the post-write cart via a separate MCP read before emitting a successful add trace. Checkout still requires its own confirmation.
+
+Local verification passed the production frontend build, 34 tests including fresh desktop/mobile browser contexts, and 32 overlapping backend/security tests on PostgreSQL. See tests/test_cart_chat.py for the new cases.

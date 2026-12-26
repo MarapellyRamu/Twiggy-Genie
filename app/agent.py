@@ -169,15 +169,52 @@ def redacted(x):
 
 def servings(text):
     m = re.search(
-        r"\b(?:order|for|bring|get me|add)\s+(\d+|two|three|four|five|ten)\b", text
+        r"\b(?:order|for|bring|get me|add|make it)\s+(\d+|one|two|three|four|five|ten)\b(?!\s*(?:minutes?|mins?|rupees|rs\b|inr))",
+        text,
     )
     if not m:
+        return None
+    if m[0].startswith("for ") and m[1].isdigit() and int(m[1]) > 20:
         return None
     return (
         int(m[1])
         if m[1].isdigit()
-        else {"two": 2, "three": 3, "four": 4, "five": 5, "ten": 10}[m[1]]
+        else {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10}[m[1]]
     )
+
+
+def cart_intent(text):
+    """Separate browsing, explicit adds and ordinary conversational turns."""
+    if re.search(
+        r"\b(?:do not|don't|don’t|never|without|no)\s+(?:add(?:ing)?|order(?:ing)?)\b|\b(?:search|show|recommendations?) only\b",
+        text,
+    ):
+        return "browse"
+    if re.search(r"\badd\b|\bput\b.+\bcart\b", text):
+        return "add"
+    if re.search(
+        r"\b(?:find|show|recommend|suggest|search|list|browse|look for|looking for|see options)\b",
+        text,
+    ):
+        return "browse"
+    return "other"
+
+
+def unit_price(text):
+    for match in re.finditer(
+        r"(?:₹|rs\.?|inr)\s*(\d[\d,]*)|\b(?:at|priced at|price of|costing|worth|for)\s+(\d{2,})\b(?!\s*min)|\b(\d+)\s*rupees\b",
+        text,
+    ):
+        if re.search(
+            r"(?:under|below|within|up to|less than|budget(?: of| is)?|max(?:imum)?|at most|no more than)\s*$",
+            text[: match.start()],
+        ):
+            continue
+        amount = int(next(v for v in match.groups() if v).replace(",", ""))
+        if match[0].startswith("for ") and amount <= 20:
+            continue
+        return amount
+    return None
 
 
 def ingredient_conflict(text, avoided, limits):
@@ -204,7 +241,7 @@ def literal_filters(args):
     for key in ("query", "cuisine"):
         value = args.get(key)
         if isinstance(value, str) and re.fullmatch(
-            r"(?:(?:a|light|mild|spicy|veg|vegetarian|jain|eggetarian|food|meal|lunch|dinner|breakfast|snack|something|gluten[- ]free|dairy[- ]free)\s*)+",
+            r"(?:(?:a|the|best|eligible|dish|highest[- ]rated|light|mild|spicy|veg|vegetarian|jain|eggetarian|food|meal|lunch|dinner|breakfast|snack|something|gluten[- ]free|dairy[- ]free)\s*)+",
             value.strip(),
             re.I,
         ):
@@ -219,7 +256,13 @@ def planner_specs(tools):
             continue
         fields = {}
         for k, v in t.inputSchema["properties"].items():
-            if t.name == "search_restaurants" and k in ("city", "limit"):
+            if t.name == "search_restaurants" and k in (
+                "city",
+                "limit",
+                "match_text",
+                "exact_price",
+                "restaurant_id",
+            ):
                 continue
             field = v.get("anyOf", [v])[0]
             fields[k] = {
@@ -267,9 +310,15 @@ def simple(text, history, cart):
         index = next(
             (i for i, w in enumerate(["first", "second", "third"]) if w in text), None
         )
-        if index is not None and index < len(history[-1]["shown"]):
+        if (
+            index is not None
+            and index < len(history[-1]["shown"])
+            and unit_price(text) is None
+            and "from" not in text
+        ):
             return "add_to_cart", dict(dish_id=history[-1]["shown"][index])
-        return "clarify", {}
+        if re.fullmatch(r"add (?:one|it|that)(?: to (?:my |the )?cart)?", text):
+            return "clarify", {}
     if m or text in ("something nice", "something", "food"):
         return "clarify", {}
     q = next(
@@ -316,6 +365,7 @@ async def respond(turn, token):
 
 async def drive(turn, token):
     text = turn.text.lower().strip(" .!")
+    intent = cart_intent(text)
     history, profile = await asyncio.to_thread(context)
     results = []
     from .main import app
@@ -338,6 +388,45 @@ async def drive(turn, token):
             response = await session.call_tool(name, args)
             result = response.structuredContent if not response.isError else None
             result = result or {"ok": False, "error": "invalid_arguments"}
+            if name == "add_to_cart" and result.get("ok"):
+                # The SDK has returned from the write transaction. Read through
+                # a separate MCP transaction before exposing a green checkmark.
+                saved = await session.call_tool("view_cart", {})
+                persisted = (
+                    (saved.structuredContent or {}).get("cart")
+                    if not saved.isError
+                    else None
+                )
+
+                def count(cart):
+                    return next(
+                        (
+                            x["quantity"]
+                            for x in cart["items"]
+                            if x["id"] == args["dish_id"]
+                        ),
+                        0,
+                    )
+
+                if (
+                    not persisted
+                    or persisted != result.get("cart")
+                    or count(persisted) != count(basket) + args.get("quantity", 1)
+                ):
+                    result = {
+                        "ok": False,
+                        "error": "cart_changed_check_before_retrying",
+                        "cart": persisted,
+                    }
+                results.append(result)
+                return event(tool=name, result=result) + event(
+                    tool="view_cart",
+                    result={
+                        "ok": bool(persisted),
+                        "cart": persisted,
+                        "error": None if persisted else "cart_unavailable",
+                    },
+                )
             results.append(result)
             return event(tool=name, result=result)
 
@@ -377,7 +466,7 @@ async def drive(turn, token):
             return
         else:
             limits = constraints(text)
-            if limits:
+            if limits and intent != "browse":
                 yield await invoke("set_constraints", limits)
                 if not results[-1]["ok"]:
                     return
@@ -387,10 +476,72 @@ async def drive(turn, token):
                 return
             avoided = set(profile["allergens"]) | set(basket["limits"].get("avoid", []))
             conflict = ingredient_conflict(text, avoided, limits)
+            resize = re.fullmatch(
+                r"(?:please )?make it (one|two|three|four|five|ten|\d+)(?: please)?",
+                text,
+            )
+            if resize and servings(text) == 0:
+                yield event(
+                    message="Use a positive quantity or remove the dish.", clarify=True
+                )
+                return
+            if resize and len(basket["items"]) == 1:
+                yield await invoke(
+                    "edit_cart",
+                    {"dish_id": basket["items"][0]["id"], "quantity": servings(text)},
+                )
+                updated = results[-1]
+                if updated["ok"]:
+                    await asyncio.to_thread(remember, turn.text, results)
+                    yield event(message=f"Cart total ₹{updated['cart']['total']}.")
+                else:
+                    yield event(
+                        message=updated["error"].replace("_", " ").capitalize() + "."
+                    )
+                return
 
             async def resolve_search(args, prepare, qty):
                 # A meal request can prepare a cart, never authorize checkout.
                 literal_filters(args)
+                args.pop("match_text", None)
+                args.pop("exact_price", None)
+                if intent == "browse":
+                    prepare = False
+                    if "budget" in limits:
+                        args["max_price"] = limits["budget"]
+                    if "eta" in limits:
+                        args["max_eta"] = limits["eta"]
+                    if "diet" in limits:
+                        args["diet"] = limits["diet"]
+                    if limits.get("avoid"):
+                        args["allergens"] = sorted(
+                            set(args.get("allergens") or []) | set(limits["avoid"])
+                        )
+                elif intent == "add":
+                    prepare = True
+                    count = servings(text)
+                    qty = count if count is not None else 1
+                    # An unrecognised explicit item must not become an unrestricted
+                    # search followed by adding an unrelated top-rated dish.
+                    if not args.get("query") and not args.get("cuisine"):
+                        subject = re.match(
+                            r"(?:please )?add\s+(?:(?:\d+|one|two|three|a|an|the)\s+)?(.+?)(?=\s+(?:from|to|for|at|under|priced|costing|worth)\b|₹|$)",
+                            text,
+                        )
+                        if subject and not re.search(
+                            r"\b(?:best|eligible|highest|anything|something|dish|option|it|one|food|meal|spicy)\b",
+                            subject[1],
+                        ):
+                            args["query"] = subject[1].strip(" '\".,")
+                if intent in ("add", "browse") or prepare:
+                    args["match_text"] = text
+                    price = unit_price(text)
+                    if price is not None:
+                        args["exact_price"] = price
+                if re.search(r"\bspicy\b", text) and not re.search(
+                    r"\b(?:less|not|no)\s+spicy\b", text
+                ):
+                    args["min_spice"] = max(3, args.get("min_spice", 0))
                 source = re.search(r"\bfrom\s+([^,]{1,64})", text)
                 if source and re.match(r"^(order|get me|bring me)\s+from\b", text):
                     args["query"] = source[1]
@@ -402,20 +553,30 @@ async def drive(turn, token):
                 per_item = (basket["budget"] - basket["total"]) // qty
                 if prepare:
                     args["max_price"] = min(args.get("max_price") or 100000, per_item)
+                    if basket["items"]:
+                        args["restaurant_id"] = basket["items"][0]["restaurant_id"]
                 args["limit"] = 6
                 yield await invoke("search_restaurants", args)
                 response = results[-1]
                 if not response["ok"]:
                     return
                 if not response.get("dishes"):
-                    reason = f"No exact match in {profile['city']} within ₹{basket['budget']} for {qty} portion{'s' if qty != 1 else ''}."
+                    ceiling = min(
+                        limits.get("budget", basket["budget"]), basket["budget"]
+                    )
+                    reason = f"No exact match in {profile['city']} within ₹{ceiling} for {qty} portion{'s' if qty != 1 else ''}."
                     if prepare and qty > 1:
                         reason += f" That allows ₹{per_item} per portion."
-                    if args.get("query") or args.get("cuisine"):
+                    if (
+                        args.get("query")
+                        or args.get("cuisine")
+                        or args.get("match_text")
+                    ):
                         broader = {
                             k: v
                             for k, v in args.items()
-                            if k not in ("query", "cuisine")
+                            if k
+                            not in ("query", "cuisine", "match_text", "exact_price")
                         }
                         yield event(
                             message=reason
@@ -436,15 +597,37 @@ async def drive(turn, token):
                     )
                     return
                 if prepare:
+                    eligible = response["dishes"]
+                    if basket["items"]:
+                        eligible = [
+                            x
+                            for x in eligible
+                            if x["restaurant_id"] == basket["items"][0]["restaurant_id"]
+                        ]
+                    if not eligible:
+                        yield event(
+                            message="Choose a dish from the restaurant already in your cart.",
+                            clarify=True,
+                        )
+                        return
+                    chosen = min(
+                        eligible, key=lambda d: (-d["rating"], d["eta"], d["id"])
+                    )
                     yield await invoke(
                         "add_to_cart",
-                        {"dish_id": response["dishes"][0]["id"], "quantity": qty},
+                        {"dish_id": chosen["id"], "quantity": qty},
                     )
-                    if results[-1]["ok"]:
+                    if results[-1]["ok"] and intent != "add":
                         yield await invoke("preview_order", {})
 
             if not live:
                 name, args = simple(text, history, basket)
+                if intent == "browse" and name not in (
+                    "search_restaurants",
+                    "view_cart",
+                    "track_order",
+                ):
+                    name, args = "search_restaurants", {}
                 if name == "clarify":
                     yield event(message="Which dish would you like?", clarify=True)
                     return
@@ -521,6 +704,27 @@ async def drive(turn, token):
                             )
                         await asyncio.to_thread(remember, turn.text, results)
                         return
+                    if intent == "browse" and name not in (
+                        "search_restaurants",
+                        "get_menu",
+                        "track_order",
+                        "view_cart",
+                        "clarify",
+                    ):
+                        name = "search_restaurants"
+                        f = {"arguments": "{}"}
+                    if intent == "add":
+                        local_name, local_args = simple(text, history, basket)
+                        if local_name == "add_to_cart":
+                            yield await invoke(local_name, local_args)
+                            break
+                        if (
+                            name != "search_restaurants"
+                            and local_name == "search_restaurants"
+                        ):
+                            async for chunk in resolve_search(local_args, True, 1):
+                                yield chunk
+                            break
                     if name == "clarify" and re.match(
                         r"^(order|get me|bring me)\s+from\s+[^,]+", text
                     ):
@@ -553,8 +757,6 @@ async def drive(turn, token):
                             or qty is not None
                         ):
                             prepare = True
-                        if re.match(r"^(find|show|recommend|suggest|search)\b", text):
-                            prepare = False
                         async for chunk in resolve_search(args, prepare, portions):
                             yield chunk
                         break

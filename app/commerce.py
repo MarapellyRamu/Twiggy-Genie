@@ -128,6 +128,10 @@ def item(u, r, d):
     return {**d, "eta": eta, "restaurant": r["name"], "cuisine": r["cuisine"]}
 
 
+def words(value):
+    return " ".join(re.findall(r"\w+", value.casefold()))
+
+
 def search(
     s,
     u,
@@ -143,6 +147,8 @@ def search(
     max_eta=100000,
     restaurant_id=None,
     limit=20,
+    match_text="",
+    exact_price=None,
 ):
     rs = catalog(s, u)
     if city:
@@ -153,6 +159,20 @@ def search(
         avoid = normalize(allergens or [])
     except ValueError:
         raise Problem("unknown_allergen")
+    # Resolve explicit references against the catalog BEFORE filtering/ranking.
+    # A closed kitchen or incompatible dish must not turn into a near match.
+    phrase = f" {words(match_text)} "
+    named_kitchens = {
+        k
+        for k, r in rs.items()
+        if f" {words(r['name'])} " in phrase or f" {k.lower()} " in phrase
+    }
+    if not named_kitchens and re.search(
+        r"\bfrom\s+(?!the (?:menu|list|results|options)\b)|\br\d{3}\b", match_text, re.I
+    ):
+        return dict(dishes=[], restaurants=[])
+    if named_kitchens:
+        rs = {k: r for k, r in rs.items() if k in named_kitchens}
     rs = {
         k: r
         for k, r in rs.items()
@@ -160,11 +180,28 @@ def search(
         and cuisine.lower() in r["cuisine"].lower()
     }
     hits = []
-    for row in s.scalars(select(Dish).where(Dish.restaurant_id.in_(rs))):
+    rows = list(s.scalars(select(Dish).where(Dish.restaurant_id.in_(rs))))
+    requested_id = re.search(r"\bd\d{4}\b", phrase)
+    named_dish = ""
+    if match_text:
+        names = {words(row.info["name"]) for row in rows}
+        matches = [n for n in names if f" {n} " in phrase]
+        named_dish = max(matches, key=len, default="")
+        if any(n not in named_dish for n in matches):
+            return dict(dishes=[], restaurants=[])
+    for row in rows:
         d = row.info
         r = rs[row.restaurant_id]
+        if exact_price is not None and d["price"] != exact_price:
+            continue
+        if requested_id and d["id"].lower() != requested_id[0]:
+            continue
+        if named_dish and words(d["name"]) != named_dish:
+            continue
         if (
-            query.lower()
+            not named_dish
+            and not requested_id
+            and query.lower()
             not in (d["name"] + " " + r["name"] + " " + r["cuisine"]).lower()
         ):
             continue
