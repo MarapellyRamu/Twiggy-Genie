@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { useVoice } from "./voice";
 import {
+  Mic,
+  Square,
+  Volume2,
   Sparkles,
   ShoppingBag,
   MapPin,
@@ -345,6 +349,15 @@ function Lines({
   );
 }
 function Home() {
+  const hour = new Date().getHours();
+  const meal =
+    hour >= 5 && hour < 11
+      ? "Breakfast"
+      : hour >= 11 && hour < 16
+        ? "Lunch"
+        : hour >= 16 && hour < 19
+          ? "Evening snack"
+          : "Dinner";
   const [p, save] = useState<Data>({}),
     [cart, set] = useState<Data>({ items: [] }),
     [orders, history] = useState<Data[]>([]),
@@ -356,6 +369,11 @@ function Home() {
     [chat, show] = useState<Data[]>([]),
     [mode, connect] = useState("");
   const end = useRef<HTMLDivElement>(null);
+  const voice = useVoice(type);
+  const lastReply = chat.at(-1)?.message;
+  useEffect(() => {
+    if (voice.auto && lastReply) voice.speak(lastReply, chat.length - 1);
+  }, [chat.length]);
   function append(x: Data) {
     show((c) => [...c, x]);
   }
@@ -401,6 +419,8 @@ function Home() {
   }, [chat]);
   function ask(text: string, extra: Data = {}) {
     if (!text.trim() || busy) return;
+    voice.stop();
+    voice.cancel();
     type("");
     open("");
     preview(undefined);
@@ -504,6 +524,12 @@ function Home() {
       </header>
       <main className="home">
         <section className="talk">
+          {orders[0] && (
+            <div className="tracking" role="status">
+              <Clock size={16} /> Latest order ·{" "}
+              {labels(orders[0].status).toLowerCase()}
+            </div>
+          )}
           <article>
             {!chat.length && (
               <div className="hello">
@@ -514,13 +540,14 @@ function Home() {
                 <p>Give me a craving, a budget or a delivery time.</p>
                 <div className="suggest">
                   {[
+                    meal + " ideas",
                     "Spicy under ₹300",
                     "Ready in 30 minutes",
                     "Find me a dosa",
                     "Dessert under ₹200",
                   ].map((x, i) => (
                     <button key={x} onClick={() => ask(x)}>
-                      {i === 0 ? <Flame /> : i === 1 ? <Clock /> : <Utensils />}
+                      {i === 1 ? <Flame /> : i === 2 ? <Clock /> : <Utensils />}
                       {x}
                     </button>
                   ))}
@@ -535,6 +562,20 @@ function Home() {
                   <div className="reply">
                     <Sparkles />
                     {x.message}
+                    {voice.supported && (
+                      <button
+                        className="audio"
+                        disabled={voice.listening}
+                        aria-label={
+                          voice.reading === i
+                            ? "Stop playback"
+                            : "Read reply aloud"
+                        }
+                        onClick={() => voice.speak(x.message, i)}
+                      >
+                        {voice.reading === i ? <Square /> : <Volume2 />}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <small className="trace">
@@ -619,20 +660,54 @@ function Home() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                ask(input);
+                if (!voice.listening) ask(input);
               }}
             >
               <input
+                aria-label="Message Genie"
+                readOnly={voice.listening}
                 placeholder="Ask Genie for a dish or edit your cart…"
                 value={input}
                 onChange={(e) => type(e.target.value)}
                 maxLength={500}
               />
-              <button disabled={busy || !input.trim()} aria-label="Send">
+              {voice.canListen && (
+                <button
+                  type="button"
+                  className="audio"
+                  disabled={busy}
+                  aria-label={
+                    voice.listening ? "Cancel dictation" : "Dictate message"
+                  }
+                  onClick={() => voice.listen(input)}
+                >
+                  {voice.listening ? <Square /> : <Mic />}
+                </button>
+              )}
+              <button
+                disabled={busy || voice.listening || !input.trim()}
+                aria-label="Send"
+              >
                 <ArrowUp />
               </button>
             </form>
-            <p>{mode || "Twiggy Genie"} · Simulated delivery</p>
+            <p role="status">
+              {voice.status ||
+                (mode || "Twiggy Genie") + " · Simulated delivery"}
+            </p>
+            {voice.supported && (
+              <label className="auto">
+                <input
+                  type="checkbox"
+                  checked={voice.auto}
+                  onChange={(e) => {
+                    voice.setAuto(e.target.checked);
+                    if (!e.target.checked) voice.stop();
+                  }}
+                />{" "}
+                Auto-read replies
+              </label>
+            )}
           </footer>
         </section>
         <aside>{bag}</aside>

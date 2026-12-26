@@ -54,10 +54,18 @@ The frontend build and 45 tests passed, including desktop and mobile browser che
 
 Vercel redeployed successfully with `GROQ_MODEL=openai/gpt-oss-20b`. Manual production checks confirmed automatic cart addition, budget enforcement and AI recommendations. Groq logs confirmed HTTP 200 responses for GPT-OSS-20B requests.
 
-The project's Groq free tier allows 100 requests per day and 10 requests per minute. Mild-spice recommendations may occasionally include spicy dishes. The official evaluation below predates this deployment change.
+The project's Groq free tier allows 100 requests per day and 10 requests per minute. At that checkpoint, mild requests could return spicy dishes. The subsequent release caps mild recommendations at level 2. The official evaluation below predates this deployment change.
 
-**Latest complete official evaluation · 35/40 (87.5%)**. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
+**Historical official evaluation · 35/40 (87.5%)**. Agent revision c89627d, report committed in 7e2153f. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
 
 **Earlier 120B evaluation** — The separate `openai/gpt-oss-120b` rerun passed 21 of 40 attempts. Cases 1–24 received model output. Groq returned HTTP 429 for cases 25–40 after the daily request limit was reached. Those cases count as failures.
 
 See [the 20B results](artifacts/live.json) and [the separate 120B attempts](artifacts/live-quota.json). The complete 20B run recorded 31,292 tokens and averaged 1.266 seconds per case including state reads.
+
+## Feature verification from stable revision a1ff5eb
+
+* Built the Vite frontend and ran the full suite once. All 51 tests passed in 168.69 seconds. The overlapping PostgreSQL subset passed 18 tests covering features, API and security. The local Git and frontend scan reported zero pattern findings.
+* Edge tests at 390 and 1280 pixels covered the editable voice draft, cancellation, late events, permission denial, manual send, optional playback and typed fallback. Speech APIs were mocked for these tests. Real microphone recognition and audible playback require a device check.
+* Tested the five Hinglish examples, budget rejection, ambiguous consent, all four meal categories, read-only recommendations, user-specific ranking and cancellation exclusion. The desktop browser received an out-of-page order through SSE. Only the latest status appears in chat.
+* The four spice categories and “kam teekha” passed local checks. Two targeted GPT-OSS-20B chats used real MCP and disposable PostgreSQL. Mild and less-spicy searches each returned six vegetarian, peanut-free results at or below ₹400 with spice levels 1, 0, 2, 2, 1, 0. No cart items or orders resulted.
+* The 40-case reports remain unchanged. No full live evaluation was run for this feature revision. Group ordering, weather integrations and competition submission are outside this release.

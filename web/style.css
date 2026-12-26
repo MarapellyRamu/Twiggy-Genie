@@ -198,6 +198,16 @@ nav {
   padding: 24px 4vw;
   gap: 32px;
 }
+.tracking {
+  background: #eef5ee;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  font-size: 14px;
+}
 .talk {
   display: flex;
   flex-direction: column;
@@ -317,6 +327,26 @@ footer input {
 footer button {
   background: var(--orange);
   border-radius: 15px;
+}
+.audio {
+  background: #eef5ee;
+  color: var(--green);
+  padding: 9px;
+  border-radius: 50%;
+  flex: none;
+  margin-right: 5px;
+}
+footer .auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+footer .auto input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
 }
 footer p {
   margin-top: 8px;

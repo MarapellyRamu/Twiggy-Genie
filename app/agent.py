@@ -4,14 +4,16 @@ import asyncio
 import json
 import os
 import re
+from collections import Counter
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from .commerce import ALIASES, normalize
-from .db import account
+from .db import Order, account
 from .seed import ALL
 
 
@@ -25,6 +27,54 @@ class Turn(BaseModel):
 
 def event(**kw):
     return "data: " + json.dumps(kw, ensure_ascii=False) + "\n\n"
+
+
+def hinglish(text):
+    """Normalize common Roman Hindi phrases without granting consent."""
+    qty = re.fullmatch(
+        r"(?:isko|ise|iss ko) (ek|do|teen|char|chaar|paanch|\d+) kar do", text
+    )
+    if qty:
+        numbers = {
+            "ek": "one",
+            "do": "two",
+            "teen": "three",
+            "char": "four",
+            "chaar": "four",
+            "paanch": "five",
+        }
+        return "make it " + numbers.get(qty[1], qty[1])
+    if text in ("cart dikhao", "mera cart dikhao", "cart dikha do"):
+        return "view cart"
+    for pattern, replacement in (
+        (
+            r"(?:₹|rs\.?\s*)?(\d+)\s*(?:rupaye|rupees)?\s*ke (?:andar|neeche)",
+            r"under \1",
+        ),
+        (r"\b(?:moongfali|mungfali|moongphali)\b", "peanuts"),
+        (r"\b(?:shakahari|shaakahari)\b", "vegetarian"),
+        (r"\b(?:anda|ande)\b", "egg"),
+        (r"\bkam (?:teekha|tikha|spicy)\b", "less spicy"),
+        (r"\b(?:teekha|tikha)\b", "spicy"),
+        (
+            r"\b(?:peanuts?|eggs?|dairy|milk|gluten|soy|shellfish|tree nuts?)\b(?= (?:se allergy|mat|nahi))",
+            r"avoid \g<0>",
+        ),
+        (
+            r"\b(?:mat|nahi) add kar(?:na|o)\b|\badd (?:mat|nahi) kar(?:na|o)\b",
+            "do not add",
+        ),
+        (
+            r"\border (?:abhi )?(?:place )?(?:mat|nahi) kar(?:na|o)\b|\b(?:abhi )?order (?:mat|nahi) place karna\b",
+            "do not order",
+        ),
+        (r"\badd kar (?:do|dena)\b|\badd karo\b", "add"),
+        (r"\b(?:dikhao|dikha do)\b", "show"),
+    ):
+        text = re.sub(pattern, replacement, text)
+    if re.search(r"\b(?:mujhe|chahiye|chahie)\b", text) and "add" not in text:
+        text = "find " + text
+    return text
 
 
 def constraints(text):
@@ -78,12 +128,22 @@ def remember(text, results):
         )[-8:]
 
 
-def context():
-    with account(False) as (_, u):
+def context(personalize=False):
+    with account(False) as (s, u):
+        favorites = Counter()
+        if personalize:
+            snapshots = s.scalars(
+                select(Order.snapshot)
+                .where(Order.owner == u.id, Order.cancelled.is_(False))
+                .order_by(Order.created.desc())
+                .limit(20)
+            )
+            favorites.update(item["id"] for snap in snapshots for item in snap["items"])
         return (
             u.chat,
             {k: u.profile[k] for k in ("diet", "allergens", "budget", "city")},
             u.limits.get("diets", []),
+            favorites,
         )
 
 
@@ -97,6 +157,21 @@ SAFE = {
     "preview_order",
     "track_order",
     "set_constraints",
+}
+
+MEALS = {
+    "breakfast ideas": ("idli", "dosa", "vada", "paratha", "poha", "upma"),
+    "lunch ideas": ("rice", "biryani", "thali", "dal", "chole"),
+    "evening snack ideas": (
+        "chaat",
+        "puri",
+        "dabeli",
+        "roll",
+        "samosa",
+        "vada",
+        "tikki",
+    ),
+    "dinner ideas": ("paneer", "curry", "dal", "chicken", "biryani", "masala"),
 }
 
 
@@ -230,6 +305,17 @@ def dietary_conflict(text, diets):
                 return (
                     f"{match[0].capitalize()} isn't compatible with your {label} diet."
                 )
+    return None
+
+
+def spice_ceiling(text):
+    if re.search(
+        r"\b(?:not spicy|non[- ]spicy|no spice|no spicy|zero spice|spice[- ]free)\b",
+        text,
+    ):
+        return 0
+    if re.search(r"\b(?:mild(?:er)?|less spicy|low spice|not too spicy)\b", text):
+        return 2
     return None
 
 
@@ -409,10 +495,12 @@ async def respond(turn, token):
 
 
 async def drive(turn, token):
-    text = turn.text.lower().strip(" .!")
+    original = turn.text.lower().strip(" .!")
+    text = hinglish(original)
+    ceiling = spice_ceiling(text)
     intent = cart_intent(text)
     add_only = intent == "add" and bool(NO_CHECKOUT.search(text))
-    history, profile, diets = await asyncio.to_thread(context)
+    history, profile, diets, favorites = await asyncio.to_thread(context, text in MEALS)
     results = []
     from .main import app
     from .tools import origin
@@ -434,9 +522,29 @@ async def drive(turn, token):
 
         async def invoke(name, args):
             nonlocal added
+            if name == "search_restaurants" and ceiling is not None:
+                args = {**args, "min_spice": 0, "max_spice": ceiling}
             response = await session.call_tool(name, args)
             result = response.structuredContent if not response.isError else None
             result = result or {"ok": False, "error": "invalid_arguments"}
+            if name == "get_menu" and ceiling is not None and result.get("dishes"):
+                result["dishes"] = [
+                    d for d in result["dishes"] if d["spice_level"] <= ceiling
+                ]
+            if name == "search_restaurants" and text in MEALS and result["ok"]:
+                dishes = [
+                    d
+                    for d in result["dishes"]
+                    if any(word in d["name"].lower() for word in MEALS[text])
+                ]
+                dishes.sort(key=lambda d: -favorites[d["id"]])
+                dishes = dishes[:6]
+                result["dishes"] = dishes
+                result["restaurants"] = [
+                    r
+                    for r in result["restaurants"]
+                    if any(d["restaurant_id"] == r["id"] for d in dishes)
+                ]
             if name == "add_to_cart" and result.get("ok"):
                 # The SDK has returned from the write transaction. Read through
                 # a separate MCP transaction before exposing a green checkmark.
@@ -485,7 +593,7 @@ async def drive(turn, token):
         if turn.live and not live:
             yield event(error="Provider key missing")
             return
-        if text in (
+        if original in (
             "confirm",
             "yes, confirm the order",
             "confirm order",
@@ -516,6 +624,25 @@ async def drive(turn, token):
             return
         else:
             limits = constraints(text)
+            if re.search(
+                r"\b(?:haan|han|ha|confirm karo|confirm kar do|pakka)\b", original
+            ) and ("confirm" in original or original in {"haan", "han", "ha", "pakka"}):
+                yield event(
+                    message="No order placed. Review the cart and use the confirmation button to approve.",
+                    clarify=True,
+                )
+                return
+            if text == "do not order" or re.search(r"\b(?:mat|nahi)\b", text):
+                yield event(message="No order placed. Your cart is unchanged.")
+                return
+            if limits.get("avoid") and "do not add" in text:
+                yield await invoke("set_constraints", {"avoid": limits["avoid"]})
+                yield event(
+                    message="Exclusions updated for this cart. Nothing added."
+                    if results[-1]["ok"]
+                    else results[-1]["error"].replace("_", " ").capitalize() + "."
+                )
+                return
             rejection = dietary_conflict(
                 text, [profile["diet"], *diets, limits.get("diet")]
             )
@@ -566,6 +693,21 @@ async def drive(turn, token):
                 yield event(message="I couldn't read your cart. Please try again.")
                 return
             avoided = set(profile["allergens"]) | set(basket["limits"].get("avoid", []))
+            if text in MEALS:
+                filters = {
+                    "limit": 100,
+                    "max_price": basket["budget"] - basket["total"],
+                }
+                if basket["items"]:
+                    filters["restaurant_id"] = basket["items"][0]["restaurant_id"]
+                yield await invoke("search_restaurants", filters)
+                await asyncio.to_thread(remember, turn.text, results)
+                yield event(
+                    message=f"{text.capitalize()} within your limits."
+                    if results[-1].get("dishes")
+                    else "No matching meal ideas right now. Try a different dish."
+                )
+                return
             conflict = ingredient_conflict(text, avoided, limits)
             resize = re.fullmatch(
                 r"(?:please )?make it (one|two|three|four|five|ten|\d+)(?: please)?",
@@ -632,9 +774,7 @@ async def drive(turn, token):
                     price = unit_price(text)
                     if price is not None:
                         args["exact_price"] = price
-                if re.search(r"\bspicy\b", text) and not re.search(
-                    r"\b(?:less|not|no)\s+spicy\b", text
-                ):
+                if ceiling is None and re.search(r"\bspicy\b", text):
                     args["min_spice"] = max(3, args.get("min_spice", 0))
                 source = re.search(r"\bfrom\s+([^,]{1,64})", text)
                 if source and re.match(r"^(order|get me|bring me)\s+from\b", text):
@@ -657,10 +797,10 @@ async def drive(turn, token):
                     return
                 if not response.get("dishes"):
                     search_answered = True
-                    ceiling = min(
+                    budget_ceiling = min(
                         limits.get("budget", basket["budget"]), basket["budget"]
                     )
-                    reason = f"No exact match in {profile['city']} within ₹{ceiling} for {qty} portion{'s' if qty != 1 else ''}."
+                    reason = f"No exact match in {profile['city']} within ₹{budget_ceiling} for {qty} portion{'s' if qty != 1 else ''}."
                     if prepare and qty > 1:
                         reason += f" That allows ₹{per_item} per portion."
                     if (
@@ -719,7 +859,9 @@ async def drive(turn, token):
 
             # An explicit cart-only request can use catalog resolution even
             # when the planner is unavailable. Keep ingredient refusals intact.
-            if not live or (add_only and not conflict):
+            if not live or (
+                (add_only or text != original or text == "view cart") and not conflict
+            ):
                 name, args = simple(text, history, basket)
                 if intent == "browse" and name not in (
                     "search_restaurants",

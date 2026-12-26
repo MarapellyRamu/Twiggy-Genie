@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-  Browser[React app on Vercel CDN] -->|same origin| HTTP[FastAPI Gate]
+  Browser[React app on Vercel] -->|same origin| HTTP[FastAPI Gate]
   Assistant[External MCP assistant] -->|Bearer /mcp| HTTP
   HTTP -->|/api/chat SSE| Genie[Genie orchestration]
   Genie -->|bounded tool planning| Groq
@@ -17,7 +17,7 @@ flowchart TD
   HTTP -->|profile and auth| DB
 ```
 
-The deployment target is Vercel. Local Uvicorn serves web/dist. The Vercel build creates public assets for the CDN and discovers app/main.py as a FastAPI function. There is no production SQLite path. Production database migration and ingestion run separately from serving traffic.
+The deployment target is Vercel. Local Uvicorn serves web/dist. The Vercel build writes web/dist and discovers app/main.py as a FastAPI function. There is no production SQLite path. Production database migration and ingestion run separately from serving traffic.
 
 ### Authentication and MCP
 
@@ -84,3 +84,11 @@ Price is an integer number of rupees in this archive. There are no extra charges
 Use the Neon pooled URL for runtime and direct URL for Alembic. Remote connections require TLS settings. Each warm PostgreSQL engine keeps at most two idle connections with up to three extra in flight, checks liveness and recycles after 240 seconds. The runtime pool uses a separate SQLAlchemy session per operation. Alembic uses its own direct connection. Automatic prepared statements are disabled. Aggregate connection usage scales with instances. The Vercel function limit is configured for 90 seconds. Order SSE reconnects after four samples ten seconds apart. No timers or workers advance orders.
 
 All API bodies are capped at 128 KiB including streamed requests. Same-origin browser access uses no permissive CORS policy. React escapes text, and Vercel headers restrict scripts and framing. Session storage can still be read by compromised first-party JavaScript. The server retains test users, expired tokens and order history until a future retention policy is implemented. Catalog scanning suits 3,000 dishes. Larger workloads need indexed relational filters, pagination, retention and provider quota management. Production latency, Vercel streaming and account permissions require live checks.
+
+## Voice, language and recommendations
+
+The React voice hook owns one recognizer session and one utterance. Cancellation drops late callbacks. Recognition writes an editable draft only. The browser handles microphone access and may use remote recognition or synthesis. Speech output takes application-authored messages, excluding the draft, profile, tool payloads, address and order snapshots. Neither speech API is required for text chat.
+
+The server keeps the original text for explicit confirmation and uses a normalized copy for selected Roman Hindi phrases. The existing preview, expiry, replay and second-approval checks stay on the server. Search enforces the requested spice ceiling even on broader alternatives. A milder swap also filters menu candidates.
+
+The device clock selects a meal shortcut. Its exact label triggers view_cart and search_restaurants, with the remaining budget and any existing restaurant restriction. Genie matches dish-name keywords among up to 100 eligible candidates and returns at most six. Stable sorting promotes matching IDs from the authenticated owner's 20 latest non-cancelled snapshots. No extra profile, LLM request or external service is needed. A valid choice can be absent from the first 100 results. The chat banner reads the latest order from the existing authenticated /api/events stream and can lag until the next update.

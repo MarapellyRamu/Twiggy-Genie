@@ -8,6 +8,18 @@ Order simulated food in six Indian cities using Genie or a Streamable HTTP MCP c
 
 Request an isolated evaluation token with POST `/api/eval/token` on the production origin. The MCP endpoint requires the bearer token. See the client example below.
 
+## Voice and meal suggestions
+
+1. Open the HTTPS app in a browser that exposes SpeechRecognition or webkitSpeechRecognition. Sign in and tap **Dictate message** beside Send. Allow microphone access. Speak a short request such as “Find mild vegetarian food under 400 rupees” and pause.
+2. Check the editable draft. Correct any recognition errors and press Send yourself. Use the square button to cancel during dictation. A transcript never sends itself. Review the cart separately before confirming an order.
+3. Choose **Read reply aloud** on a Genie reply, then **Stop playback**. Auto-read starts off. Turn it on for subsequent replies.
+
+Recognition uses en-IN. Support varies by browser, OS, language and permissions. If the mic is absent or blocked, type normally. Speech synthesis needs an available browser voice. The browser or OS may process audio or text on a remote service. Avoid dictating secrets or private addresses. Twiggy sends only the submitted text to chat and uses no paid speech API. Playback receives Genie replies only.
+
+Try “Mujhe ₹300 ke andar spicy veg biryani chahiye”, “Peanut allergy hai, peanuts mat add karna”, “Isko do kar do”, “Cart dikhao” and “Order abhi place mat karna”. These are targeted Roman Hindi patterns. Spelling and recognition vary. Use the review button for checkout. Ambiguous acknowledgements cannot authorize payment or placement.
+
+The welcome screen offers breakfast from 05:00, lunch from 11:00, evening snacks from 16:00 and dinner from 19:00 until 05:00 in device time. Tap the suggestion to browse without adding anything. Within eligible dishes, prior choices from your last 20 non-cancelled orders rank higher. Chat shows the latest order status. “Not spicy” selects level 0, mild and less spicy select 0–2, and spicy requests start at 3.
+
 ## Reproduce on Windows
 
 Tested with Python 3.13.14 and Node 24.17. Run from the repository root in PowerShell.
@@ -89,7 +101,7 @@ The live harness defaults to all 40. For comparable reproduction, start a separa
 | [Groq 120B quota-limited run](artifacts/live-quota.json) | 21/40 | 0 | 2.625 | 1.047 | 19,365 tokens across 24 cases |
 | [Groq 20B full run](artifacts/live.json) | 35/40 | 0 | 3.050 | 1.266 | 31,292 tokens |
 
-**Latest complete official evaluation · 35/40 (87.5%)**. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
+**Historical official evaluation · 35/40 (87.5%)**. The evaluated agent was at c89627d and the report was committed in 7e2153f. This score predates the voice and Hinglish changes. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
 
 **Earlier 120B evaluation** — The separate `openai/gpt-oss-120b` rerun passed 21 of 40 attempts. Cases 1–24 received model output. Groq returned HTTP 429 for cases 25–40 after the daily request limit was reached. Those cases count as failures.
 
@@ -110,7 +122,7 @@ The checker compares selected constraints, state and tool behavior. It does not 
 
 **Production model** — Vercel runs `GROQ_MODEL=openai/gpt-oss-20b`. After the successful redeployment, manual production tests confirmed automatic cart addition, budget enforcement and AI recommendations. Groq logs showed HTTP 200 responses for GPT-OSS-20B requests.
 
-**Known limitations** — This project's Groq free tier allows 100 requests per day and 10 requests per minute. Mild-spice recommendations may occasionally include spicy dishes.
+**Known limitations** — This project's Groq free tier allows 100 requests per day and 10 requests per minute. Genie filters mild and less-spicy results to spice levels 0–2. Restaurant menus opened separately show the full eligible range.
 
 On 26 December 2026, the [public app](https://twiggy-genie-blond-gamma.vercel.app) passed both chat checks on release c89627d. A Bengaluru vegetarian profile with a ₹500 budget and peanut exclusion added one Medu Vada from Chaat Hub 1 at ₹343 with checkout prohibited. A separate cart read confirmed D0006 and order history stayed empty. Asking for chicken biryani under ₹300 then produced a dietary refusal and six compatible alternatives. The original cart stayed intact. After a separate preview and explicit confirmation, cancellation persisted as CANCELLED. A duplicate cancellation returned cannot_cancel.
 

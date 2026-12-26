@@ -4,17 +4,25 @@
 
 **Which model runs in production?** Vercel uses `GROQ_MODEL=openai/gpt-oss-20b`. After redeployment, manual tests confirmed automatic cart addition, budget enforcement and AI recommendations. Groq logs showed HTTP 200 responses for GPT-OSS-20B requests. The logs confirm model use independently of the cart checks.
 
-**What can affect the demo?** The project's Groq free tier allows 100 requests per day and 10 requests per minute. Mild-spice recommendations may occasionally include spicy dishes. Check the displayed spice level before choosing a dish.
+**What can affect the demo?** The project's Groq free tier allows 100 requests per day and 10 requests per minute. Genie filters mild and less-spicy results to spice levels 0–2. Restaurant menus opened separately show the full eligible range. Check the displayed spice level before choosing a dish.
 
 On 26 December 2026, the [public app](https://twiggy-genie-blond-gamma.vercel.app) passed both chat checks on release c89627d. A Bengaluru vegetarian profile with a ₹500 budget and peanut exclusion added one Medu Vada from Chaat Hub 1 at ₹343 with checkout prohibited. A separate cart read confirmed D0006 and order history stayed empty. Asking for chicken biryani under ₹300 then produced a dietary refusal and six compatible alternatives. The original cart stayed intact. After a separate preview and explicit confirmation, cancellation persisted as CANCELLED. A duplicate cancellation returned cannot_cancel.
 
 **How did the fix protect the cart?** The agent checks the saved and active diet before applying limits that could clear an existing cart. A conflicting request uses read-only MCP search. A cart-only instruction resolves the requested item and checks persistence through view_cart. Only an explicit follow-up confirmation can place an order. An empty plan prompts clarification, and an interrupted stream returns a safe error.
 
-**Latest complete official evaluation · 35/40 (87.5%)**. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
+**Historical official evaluation · 35/40 (87.5%)**. The evaluated agent was at c89627d and the report was committed in 7e2153f. This score predates the voice and Hinglish changes. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
 
 **Earlier 120B evaluation** — The separate `openai/gpt-oss-120b` rerun passed 21 of 40 attempts. Cases 1–24 received model output. Groq returned HTTP 429 for cases 25–40 after the daily request limit was reached. Those cases count as failures.
 
 Use the [per-case report](artifacts/live.json) to explain the five misses. Case 6 now offers alternatives for an unavailable restaurant. The production checks and local evaluation measure different things.
+
+## Voice demo and safety checks
+
+Start with the device-time meal chip and show the empty cart. Dictate “Cart dikhao”, edit the draft and send it. Play the reply and stop it. Try “Isko do kar do” with one item and show budget enforcement. Say “Order abhi place mat karna” and check history. Use the explicit review controls for a simulated order. The newest status appears inside chat.
+
+Explain why recognition needs review, why the browser may send audio to its own service and why Roman Hindi patterns cannot guarantee transcription quality. A missing microphone button means the browser did not expose recognition. Use typed input for the demo in that case. Show how a past selection can move up among already eligible meal ideas. Cancelled orders and other accounts do not contribute.
+
+The two targeted live spice checks both returned six dishes rated 0–2. The earlier 40-case score remains historical. Mocked browser tests do not establish physical microphone or speaker performance.
 
 ## Five-minute demo
 

@@ -59,7 +59,7 @@ def test_browser(server, width):
         page.get_by_role("button", name="increase").click()
         if width < 800:
             page.get_by_label("Close").click()
-        page.locator("footer input").fill("make it 20")
+        page.get_by_label("Message Genie").fill("make it 20")
         page.get_by_label("Send").click()
         expect(page.get_by_text("edit cart")).to_be_visible()
         if width < 800:
@@ -70,8 +70,10 @@ def test_browser(server, width):
         expect(page.locator(".modal")).to_be_visible()
         page.get_by_role("button", name="Confirm again").click()
         expect(page.locator(".current")).to_have_text("PLACED")
+        expect(page.locator(".tracking")).to_contain_text("placed")
         click("Cancel order")
         expect(page.get_by_text("Cancelled", exact=True)).to_be_visible()
+        expect(page.locator(".tracking")).to_contain_text("cancelled")
         assert page.evaluate("document.documentElement.scrollWidth") <= width
         assert not errors
         browser.close()
