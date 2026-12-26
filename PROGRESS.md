@@ -69,3 +69,7 @@ See [the 20B results](artifacts/live.json) and [the separate 120B attempts](arti
 * Tested the five Hinglish examples, budget rejection, ambiguous consent, all four meal categories, read-only recommendations, user-specific ranking and cancellation exclusion. The desktop browser received an out-of-page order through SSE. Only the latest status appears in chat.
 * The four spice categories and “kam teekha” passed local checks. Two targeted GPT-OSS-20B chats used real MCP and disposable PostgreSQL. Mild and less-spicy searches each returned six vegetarian, peanut-free results at or below ₹400 with spice levels 1, 0, 2, 2, 1, 0. No cart items or orders resulted.
 * The 40-case reports remain unchanged. No full live evaluation was run for this feature revision. Group ordering, weather integrations and competition submission are outside this release.
+
+## Production browser follow-up
+
+Vercel deployed 44c1141. The public SDK probe passed. Edge exposed microphone and playback controls, but an immediate click on a suggestion during cart loading was ignored. Waiting for readiness produced six lunch ideas and “Cart dikhao” confirmed an empty cart. The follow-up disables shortcuts during loading and dictation. The rebuilt frontend passed all four focused browser tests. The 51-test result above applies to 44c1141.

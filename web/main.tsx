@@ -546,7 +546,11 @@ function Home() {
                     "Find me a dosa",
                     "Dessert under ₹200",
                   ].map((x, i) => (
-                    <button key={x} onClick={() => ask(x)}>
+                    <button
+                      key={x}
+                      disabled={busy || voice.listening}
+                      onClick={() => ask(x)}
+                    >
                       {i === 1 ? <Flame /> : i === 2 ? <Clock /> : <Utensils />}
                       {x}
                     </button>
