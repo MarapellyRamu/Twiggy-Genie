@@ -3,14 +3,12 @@ import collections
 import threading
 import time
 from contextvars import ContextVar
-from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
@@ -333,5 +331,6 @@ async def chat(body: dict):
 
 
 app.router.routes.append(Route("/mcp", MCPRoute()))
-if Path("web/dist/index.html").exists():
-    app.mount("/", StaticFiles(directory="web/dist", html=True))
+# Register last so API and MCP handlers win. Vercel discovers this directory
+# after the Vite build and can promote the files to its CDN.
+app.frontend("/", directory="web/dist", fallback=None, check_dir=False)
