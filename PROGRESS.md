@@ -50,8 +50,14 @@ On 26 December 2026, the [public app](https://twiggy-genie-blond-gamma.vercel.ap
 
 The frontend build and 45 tests passed, including desktop and mobile browser checks. A second run against PostgreSQL passed 43 overlapping tests without the browser cases. The test client waits for the rate window only after an explicit slow_down rejection. Production limits are unchanged. The release scan reported zero pattern findings. The public SDK probe verified token isolation, the bearer gate, required tool schemas and filtered search.
 
-**Latest complete live run · 35/40 (87.5%)**. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
+## Production model update
 
-**Production model availability**. The separate openai/gpt-oss-120b rerun passed 21 of 40 attempts. Cases 1–24 received model output. Groq returned HTTP 429 for cases 25–40 after the daily request limit was reached. Those cases count as failures. Production still uses 120B. Check quota before a live demo. The two new chat checks use deterministic catalog logic and do not demonstrate provider availability.
+Vercel redeployed successfully with `GROQ_MODEL=openai/gpt-oss-20b`. Manual production checks confirmed automatic cart addition, budget enforcement and AI recommendations. Groq logs confirmed HTTP 200 responses for GPT-OSS-20B requests.
+
+The project's Groq free tier allows 100 requests per day and 10 requests per minute. Mild-spice recommendations may occasionally include spicy dishes. The official evaluation below predates this deployment change.
+
+**Latest complete official evaluation · 35/40 (87.5%)**. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
+
+**Earlier 120B evaluation** — The separate `openai/gpt-oss-120b` rerun passed 21 of 40 attempts. Cases 1–24 received model output. Groq returned HTTP 429 for cases 25–40 after the daily request limit was reached. Those cases count as failures.
 
 See [the 20B results](artifacts/live.json) and [the separate 120B attempts](artifacts/live-quota.json). The complete 20B run recorded 31,292 tokens and averaged 1.266 seconds per case including state reads.
