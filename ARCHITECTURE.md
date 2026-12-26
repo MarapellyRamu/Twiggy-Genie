@@ -97,9 +97,11 @@ The device clock selects a meal shortcut. Its exact label triggers view_cart and
 
 Idle → Listening → Processing speech → Thinking → Speaking → Listening. The opt-in conversation owns an abort controller. A session identity check discards late events. Each result reconstructs the cumulative transcript with a single replaceable interim tail. Silence calls stop to flush pending results. An unfinished lead-in gets more time. A four-second flush timeout, a 45-second recognition limit and a 30-second playback watchdog bound stalled operations.
 
-Only a nonempty, fully final, eligible information request can enter Thinking. The session detaches before submission. The UI holds a synchronous request lock and aborts the conversation stream on End. A completed utterance releases the speaker before a short delay and a single restart. Error requires explicit Resume. Awaiting confirmation holds a draft without sending. End returns to Idle and clears timers, playback and recognition. The same cleanup runs on navigation.
+Only a fully final, eligible transcript sends automatically. Recognition detaches before submission. A synchronous lock prevents duplicate requests. Playback finishes before a single restart. Held drafts accept edits and Send for eligible requests. Preview suspends recognition and playback until the user closes it and chooses Resume. End cancels the stream and releases timers and speech resources. The client never automatically retries a cart edit.
 
-The voice flag limits Genie to search, menus, cart reads and tracking. The tool dispatcher checks this separately from the client classifier. Removing the flag cannot bypass normal server ownership, diet, allergen, budget, expiry, snapshot or replay checks. The web app requires the approval control. Explicit non-browser API clients retain the existing confirmation contract. Actual authorization for MCP remains the caller's responsibility when presenting a confirmation to the user.
+The server independently classifies each voice turn and permits reads plus at most one matching cart edit or a protected preview. Voice cannot place or cancel orders. The web approval controls use the existing confirmation protocol. MCP clients remain responsible for presenting approvals to users.
+
+Each authenticated conversation retains its latest recommendation list in display order, deduplicated by dish ID. Read-only follow-ups preserve the list. The client supplies list and cart versions on relevant selections. Inside the locked cart transaction the server checks these identifiers, reapplies search constraints and validates the selected catalog entry. Stale or conflicting selections require clarification. A fresh cart read verifies successful edits.
 
 ### Result quality and deployment checks
 

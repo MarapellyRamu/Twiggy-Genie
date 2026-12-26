@@ -238,6 +238,8 @@ def constrain(s, u, budget, eta, diet, avoid):
     try:
         return dict(cart=c.cart(s, u))
     except Problem:
+        if c.chat_guard.get() is not None:
+            raise
         u.cart = {}
         return dict(cart=c.cart(s, u), error="incompatible_cart_cleared", ok=False)
 

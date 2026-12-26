@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import secrets
 from collections import Counter
 
 import httpx
@@ -12,7 +13,7 @@ from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from .commerce import ALIASES, compatible, normalize
+from .commerce import ALIASES, chat_guard, compatible, normalize, words
 from .db import Order, account
 from .seed import ALL
 
@@ -24,6 +25,8 @@ class Turn(BaseModel):
     cancel_id: str | None = None
     live: bool = False
     voice: bool = False
+    list_id: str | None = Field(default=None, max_length=32)
+    cart_version: int | None = Field(default=None, ge=0)
 
 
 def event(**kw):
@@ -119,15 +122,46 @@ def constraints(text):
     return out
 
 
+def displayed(results):
+    # The React client deduplicates by ID in stream order, across all tools.
+    dishes = {}
+    for result in results:
+        for dish in result.get("dishes") or []:
+            dishes.setdefault(
+                dish["id"],
+                {
+                    k: dish[k]
+                    for k in (
+                        "id",
+                        "name",
+                        "restaurant",
+                        "restaurant_id",
+                        "price",
+                        "spice_level",
+                        "eta",
+                    )
+                },
+            )
+    return list(dishes.values())
+
+
 def remember(text, results):
     with account() as (_, u):
-        ids = [d["id"] for r in results for d in (r.get("dishes") or [])[:6]]
+        previous = u.chat[-1].get("selection") if u.chat else None
+        listing = next(
+            (r["_listing"] for r in reversed(results) if "_listing" in r), None
+        )
+        selection = {**listing, "dishes": displayed(results)} if listing else previous
+        if results and results[-1].get("order"):
+            selection = None
+        ids = [d["id"] for d in displayed(results)]
         u.chat = (
-            u.chat
+            [{k: v for k, v in row.items() if k != "selection"} for row in u.chat]
             + [
                 dict(
                     request=text,
                     shown=ids,
+                    selection=selection,
                     stage=results[-1].get("stage") if results else None,
                     review=results[-1].get("confirmation_id") if results else None,
                 )
@@ -428,6 +462,101 @@ def planner_specs(tools):
     return specs
 
 
+ORDINAL = re.compile(
+    r"\b(first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th)\b"
+)
+RESIZE = re.compile(
+    r"(?:please )?make (?:it|that) (one|two|three|four|five|ten|\d+)(?: please)?"
+)
+REMOVE = re.compile(
+    r"(?:please )?remove (?:it|that|this|the .+?|.+?)(?: from (?:my |the )?cart)?"
+)
+SWAP = re.compile(
+    r"(?:please )?(?:swap|replace) (?:it|that|this|that item|the dish) (?:with |for )?(?:something |a )?(?:less spicy|milder)(?: option| dish)?"
+)
+MENU = re.compile(r"(?:show|view|open)(?: me)?(?: the)? menu(?: (?:for |of )?(.+))?")
+
+
+def voice_action(text):
+    if text in {
+        "preview",
+        "preview order",
+        "preview my order",
+        "checkout",
+        "check out",
+    }:
+        return "preview_order"
+    if re.fullmatch(
+        r"(?:track|where is|show)(?: my| the)?(?: existing)? order(?: status)?", text
+    ):
+        return "track_order"
+    if re.search(
+        r"\b(?:confirm|yes|order|cancel|pay|place|checkout|approve|haan|buy|never|don't|do not|mat)\b",
+        text,
+    ):
+        return None
+    if RESIZE.fullmatch(text) or REMOVE.fullmatch(text) or SWAP.fullmatch(text):
+        return "edit_cart"
+    if re.match(r"^(?:please )?(?:add |i want (?:that|the|this) )", text):
+        return "add_to_cart"
+    if MENU.fullmatch(text):
+        return "get_menu"
+    if (
+        cart_intent(text) == "browse"
+        or text in MEALS
+        or text == "view cart"
+        or text.startswith("what")
+    ):
+        return "browse"
+    return None
+
+
+def resolve_reference(text, options):
+    """No ranking or fuzzy substitution for references to displayed cards."""
+    matches = ORDINAL.findall(text)
+    if len(matches) > 1:
+        return None
+    if matches:
+        token = matches[0]
+        index = (
+            int(token[0]) - 1
+            if token[0].isdigit()
+            else ["first", "second", "third", "fourth", "fifth", "sixth"].index(token)
+        )
+        options = options[index : index + 1]
+    price = unit_price(text)
+    label = re.sub(r"^(?:please )?(?:i want|add|remove) ", "", text)
+    label = re.sub(r" (?:to|from) (?:my |the )?cart$", "", label)
+    label = re.sub(
+        r"(?:at |for )?(?:₹|rs\.?|inr)\s*\d+|(?:at |for )?\d+ (?:rupees|rs)\b",
+        "",
+        label,
+    )
+    label = ORDINAL.sub("", label)
+    label = words(
+        re.sub(r"\b(?:the|that|this|it|one|item|option|dish|please)\b", "", label)
+    )
+    name, _, restaurant = (" " + label).partition(" from ")
+    if (
+        not matches
+        and not name.strip()
+        and not text.startswith(("remove ", "please remove "))
+    ):
+        return None
+    candidates = [
+        d
+        for d in options
+        if (price is None or d["price"] == price)
+        and (
+            not name.strip()
+            or f" {name.strip()} " in f" {words(d['name'])} "
+            or name.strip() == d["id"].lower()
+        )
+        and (not restaurant or words(d["restaurant"]) == restaurant)
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def simple(text, history, cart):
     items = cart["items"]
     if cart_intent(text) != "add":
@@ -443,19 +572,6 @@ def simple(text, history, cart):
             dish_id=items[0]["id"],
             quantity=int(m[1].replace("two", "2").replace("three", "3")),
         )
-    if "add" in text and history and history[-1]["shown"]:
-        index = next(
-            (i for i, w in enumerate(["first", "second", "third"]) if w in text), None
-        )
-        if (
-            index is not None
-            and index < len(history[-1]["shown"])
-            and unit_price(text) is None
-            and "from" not in text
-        ):
-            return "add_to_cart", dict(dish_id=history[-1]["shown"][index])
-        if re.fullmatch(r"add (?:one|it|that)(?: to (?:my |the )?cart)?", text):
-            return "clarify", {}
     if m or text in ("something nice", "something", "food"):
         return "clarify", {}
     q = next(
@@ -491,6 +607,7 @@ def simple(text, history, cart):
 
 async def respond(turn, token):
     answered = False
+    guard_token = chat_guard.set({})
     try:
         async with asyncio.timeout(65):
             async for chunk in drive(turn, token):
@@ -509,13 +626,16 @@ async def respond(turn, token):
             "Service interrupted. Check your cart and order history before retrying."
         )
         yield event(error=message, message=message)
+    finally:
+        chat_guard.reset(guard_token)
 
 
 async def drive(turn, token):
     original = turn.text.lower().strip(" .!")
     text = hinglish(original)
     ceiling = spice_ceiling(text)
-    intent = "browse" if turn.voice else cart_intent(text)
+    action = voice_action(text) if turn.voice else None
+    intent = "browse" if action == "browse" else cart_intent(text)
     if re.search(
         r"(?i)\b(?:bearer\s+|password\b|api[ _-]?key\b|my address\b|token\b)|[\w-]{32,}",
         original,
@@ -525,14 +645,7 @@ async def drive(turn, token):
             clarify=True,
         )
         return
-    if turn.voice and (
-        turn.confirmation_id
-        or turn.cancel_id
-        or re.search(
-            r"\b(?:confirm|yes|order|cancel|pay|add|edit|change|place|checkout|remove|swap|replace|make|approve|haan|kar|karo)\b",
-            original,
-        )
-    ):
+    if turn.voice and (turn.confirmation_id or turn.cancel_id or action is None):
         yield event(
             message="Nothing changed. Review this request on screen.", clarify=True
         )
@@ -551,6 +664,25 @@ async def drive(turn, token):
         return
     add_only = intent == "add" and bool(NO_CHECKOUT.search(text))
     history, profile, diets, favorites = await asyncio.to_thread(context, text in MEALS)
+    selection = history[-1].get("selection") if history else None
+    if turn.list_id is not None and selection and turn.list_id != selection["id"]:
+        selection = None
+    contextual = (
+        action == "add_to_cart"
+        or (
+            intent == "add"
+            and (
+                ORDINAL.search(text)
+                or re.match(
+                    r"^(?:please )?add (?:that|this|it|the last|d\d{4})\b", text
+                )
+            )
+        )
+        or bool(re.match(r"^i want (?:that|this|the) ", text))
+    )
+    listed = {"id": secrets.token_hex(10), "limits": constraints(text)}
+    guard = chat_guard.get()
+    writes = 0
     results = []
     from .main import app
     from .tools import origin
@@ -571,19 +703,39 @@ async def drive(turn, token):
         added = False
 
         async def invoke(name, args):
-            nonlocal added
+            nonlocal added, writes
             if turn.voice and name not in {
                 "view_cart",
                 "track_order",
                 "search_restaurants",
                 "get_menu",
+                action,
             }:
-                raise ValueError("Voice browsing is read-only")
+                raise ValueError("Unsupported voice tool")
+            if name in {"add_to_cart", "edit_cart"}:
+                writes += 1
+                if writes > 1:
+                    raise ValueError("Duplicate cart write")
+                guard["version"] = basket["version"]
             if name == "search_restaurants" and ceiling is not None:
                 args = {**args, "min_spice": 0, "max_spice": ceiling}
             response = await session.call_tool(name, args)
             result = response.structuredContent if not response.isError else None
             result = result or {"ok": False, "error": "invalid_arguments"}
+            if name == "get_menu" and result.get("dishes") and menu:
+                rules = listed["limits"]
+                result["dishes"] = [
+                    d
+                    for d in result["dishes"]
+                    if compatible(
+                        d, rules.get("diet", "nonveg"), rules.get("avoid", [])
+                    )
+                    and d["price"] <= rules.get("budget", 100000)
+                    and d["eta"] <= rules.get("eta", 100000)
+                    and rules.get("min_spice", 0)
+                    <= d["spice_level"]
+                    <= rules.get("max_spice", 5)
+                ]
             if name == "get_menu" and ceiling is not None and result.get("dishes"):
                 result["dishes"] = [
                     d for d in result["dishes"] if d["spice_level"] <= ceiling
@@ -643,6 +795,14 @@ async def drive(turn, token):
                     },
                 )
             results.append(result)
+            if name in {"search_restaurants", "get_menu"}:
+                if name == "search_restaurants":
+                    for field in ("min_spice", "max_spice"):
+                        if field in args:
+                            listed["limits"][field] = args[field]
+                chunk = event(tool=name, result=result, list_id=listed["id"])
+                result["_listing"] = listed
+                return chunk
             return event(tool=name, result=result)
 
         live = bool(os.getenv("GROQ_API_KEY"))
@@ -650,7 +810,9 @@ async def drive(turn, token):
         if turn.live and not live:
             yield event(error="Provider key missing")
             return
-        if original in (
+        if action == "track_order":
+            yield await invoke("track_order", {})
+        elif original in (
             "confirm",
             "yes, confirm the order",
             "confirm order",
@@ -671,7 +833,13 @@ async def drive(turn, token):
                 yield event(message="Preview your cart first.")
                 return
             yield await invoke("place_order", dict(confirmation_id=key))
-        elif text in {"preview", "preview order", "checkout", "check out"}:
+        elif text in {
+            "preview",
+            "preview order",
+            "preview my order",
+            "checkout",
+            "check out",
+        }:
             yield await invoke("preview_order", {})
         elif turn.cancel_id and text == "cancel order":
             yield await invoke("cancel_order", dict(order_id=turn.cancel_id))
@@ -681,6 +849,94 @@ async def drive(turn, token):
             return
         else:
             limits = constraints(text)
+            menu = MENU.fullmatch(text)
+            removing = REMOVE.fullmatch(text)
+            if contextual or menu or removing:
+                yield await invoke("view_cart", {})
+                basket = results[-1].get("cart")
+                if not basket:
+                    yield event(
+                        message="I couldn't read your cart. Please check it before trying again."
+                    )
+                    return
+                options = selection["dishes"] if selection else []
+                if menu:
+                    target = menu[1] or ""
+                    kitchens = {d["restaurant_id"]: d["restaurant"] for d in options}
+                    ids = [
+                        k
+                        for k, v in kitchens.items()
+                        if not target or target in (k.lower(), v.lower())
+                    ]
+                    if target in (
+                        "the first",
+                        "first",
+                        "the first restaurant",
+                        "first restaurant",
+                    ):
+                        ids = list(kitchens)[:1]
+                    if len(ids) != 1:
+                        yield event(
+                            message="Which restaurant from the current results should I open?",
+                            clarify=True,
+                        )
+                        return
+                    listed["limits"] = selection["limits"]
+                    yield await invoke("get_menu", {"restaurant_id": ids[0]})
+                    await asyncio.to_thread(remember, turn.text, results)
+                    yield event(
+                        message="Here is the eligible menu."
+                        if results[-1].get("dishes")
+                        else "No eligible menu items are available."
+                    )
+                    return
+                chosen = resolve_reference(
+                    text, basket["items"] if removing else options
+                )
+                if not chosen:
+                    yield event(
+                        message="Which cart item should I remove?"
+                        if removing
+                        else "Which dish do you mean? Choose a number from the latest results or search again.",
+                        clarify=True,
+                    )
+                    return
+                if (
+                    turn.cart_version is not None
+                    and turn.cart_version != basket["version"]
+                ):
+                    yield event(
+                        message="Your cart changed. Check it before trying again.",
+                        clarify=True,
+                    )
+                    return
+                if removing:
+                    yield await invoke(
+                        "edit_cart", {"dish_id": chosen["id"], "quantity": 0}
+                    )
+                else:
+                    guard.update(
+                        selection=selection["id"],
+                        dish=chosen,
+                        rules=[selection["limits"], limits],
+                    )
+                    yield await invoke(
+                        "add_to_cart", {"dish_id": chosen["id"], "quantity": 1}
+                    )
+                updated = results[-1]
+                if updated["ok"]:
+                    await asyncio.to_thread(remember, turn.text, results)
+                    verb = "Removed" if removing else "Added"
+                    yield event(
+                        message=f"{verb} {chosen['name']}. Cart total ₹{updated['cart']['total']}."
+                    )
+                else:
+                    yield event(
+                        message=updated["error"].replace("_", " ").capitalize()
+                        + ". Please check your cart.",
+                        clarify=True,
+                    )
+                return
             if re.search(
                 r"\b(?:haan|han|ha|confirm karo|confirm kar do|pakka)\b", original
             ) and ("confirm" in original or original in {"haan", "han", "ha", "pakka"}):
@@ -792,16 +1048,25 @@ async def drive(turn, token):
                 )
                 return
             conflict = ingredient_conflict(text, avoided, limits)
-            resize = re.fullmatch(
-                r"(?:please )?make it (one|two|three|four|five|ten|\d+)(?: please)?",
-                text,
-            )
+            resize = RESIZE.fullmatch(text)
+            if resize:
+                text = text.replace("make that ", "make it ")
             if resize and servings(text) == 0:
                 yield event(
                     message="Use a positive quantity or remove the dish.", clarify=True
                 )
                 return
-            if resize and (turn.voice or len(basket["items"]) != 1):
+            if (
+                action == "edit_cart"
+                and turn.cart_version is not None
+                and turn.cart_version != basket["version"]
+            ):
+                yield event(
+                    message="Your cart changed. Check it before trying again.",
+                    clarify=True,
+                )
+                return
+            if resize and len(basket["items"]) != 1:
                 yield event(
                     message="Please choose one cart item to change.", clarify=True
                 )
@@ -817,7 +1082,9 @@ async def drive(turn, token):
                     yield event(message=f"Cart total ₹{updated['cart']['total']}.")
                 else:
                     yield event(
-                        message=updated["error"].replace("_", " ").capitalize() + "."
+                        message=f"That exceeds your ₹{basket['budget']} budget. Cart total stays ₹{basket['total']}."
+                        if updated["error"] == "budget_exceeded"
+                        else updated["error"].replace("_", " ").capitalize() + "."
                     )
                 return
 
@@ -845,10 +1112,14 @@ async def drive(turn, token):
                     yield event(message="Which item should I replace?", clarify=True)
                     return
                 old = targets[0]
-                yield await invoke("get_menu", {"restaurant_id": old["restaurant_id"]})
+                # A replacement lookup is internal. Keep the last displayed
+                # list active even when this kitchen has no milder option.
+                await invoke("get_menu", {"restaurant_id": old["restaurant_id"]})
+                lookup = results.pop()
+                yield event(tool="get_menu", result={"ok": lookup["ok"]})
                 options = [
                     x
-                    for x in results[-1].get("dishes") or []
+                    for x in lookup.get("dishes") or []
                     if x["restaurant_id"] == old["restaurant_id"]
                     and x["spice_level"] < old["spice_level"]
                     and x["id"] not in {item["id"] for item in lines}
@@ -861,6 +1132,7 @@ async def drive(turn, token):
                         clarify=True,
                     )
                     return
+                guard["dish"] = options[0]
                 yield await invoke(
                     "edit_cart",
                     dict(
@@ -1048,12 +1320,6 @@ async def drive(turn, token):
                         args, prepare, servings(text) or 1
                     ):
                         yield chunk
-                    if (
-                        not results[-1].get("dishes")
-                        and not results[-1].get("cart")
-                        and results[-1]["ok"]
-                    ):
-                        return
                 elif name != "view_cart":
                     yield await invoke(name, args)
             else:
@@ -1077,7 +1343,11 @@ async def drive(turn, token):
                                 profile=profile,
                                 history=redacted(
                                     [
-                                        {k: v for k, v in x.items() if k != "review"}
+                                        {
+                                            k: v
+                                            for k, v in x.items()
+                                            if k not in ("review", "selection")
+                                        }
                                         for x in history
                                     ]
                                 ),
@@ -1228,5 +1498,15 @@ async def drive(turn, token):
         elif added and intent == "add":
             reply = f"Added to your cart. Cart total ₹{last['cart']['total']}. No order was placed."
         else:
-            reply = f"Cart total ₹{last['cart']['total']}. Review your cart before ordering."
+            quantity = sum(d["quantity"] for d in last["cart"]["items"])
+            summary = ", ".join(
+                f"{d['quantity']} × {d['name']}" for d in last["cart"]["items"][:3]
+            )
+            reply = f"Cart total ₹{last['cart']['total']}. {quantity} item{'s' if quantity != 1 else ''}."
+            if summary:
+                reply += (
+                    f" {summary}."
+                    if len(last["cart"]["items"]) <= 3
+                    else f" Including {summary}."
+                )
         yield event(message=reply)

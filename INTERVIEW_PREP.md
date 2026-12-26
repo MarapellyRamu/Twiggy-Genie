@@ -59,8 +59,8 @@ The two targeted live spice checks both returned six dishes rated 0–2. The ear
 
 ## Hands-free release walkthrough
 
-Choose Voice Conversation with an empty draft and say “Find vegetarian biryani”. In Hyderabad the catalog has Veg Dum Biryani. In Bengaluru a restaurant name containing Biryani previously produced dessert matches. The fix separates vegetarian filtering from the food name and offers alternatives explicitly when needed.
+In Hyderabad, start Voice Conversation and say “Find vegetarian biryani under 300 rupees without peanuts”. Try “Add the first option”, “Make it two”, “Replace it with something less spicy” and “Show my cart”. Compare the first card with the saved dish ID. Explain why doubling exceeds the cap and why a milder replacement may need clarification.
 
-Explain Listening, Processing speech, Thinking and Speaking. Recognition pauses before playback and restarts once after playback. A failed restart enters Error with a Resume button. “Confirm order” enters Awaiting confirmation without a request. End the session, review the cart and use the confirmation button. An expired, reused, cross-user or stale review fails in code even if the model claims success.
+Say “Preview order”. Listening pauses. Close the preview, tap Resume and say “Confirm order”. The draft stays local. Edit it to “Show my cart” and press Send. Only the approval controls can place an order in this UI. Explain the second approval above ₹2,000 and the rejection of stale, expired, foreign or reused confirmations.
 
 Group coordination and weather lookup would add shared ownership or external-service failure modes. They were omitted to protect the existing ordering path and zero-cost deployment. Demonstrate the probe's asset MIME check and describe the free-tier limits. The historical 20B estimate is about $0.005742 for 40 cases at uncached list prices. The current release has targeted checks only.

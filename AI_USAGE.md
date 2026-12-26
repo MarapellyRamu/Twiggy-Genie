@@ -11,3 +11,7 @@ Codex assisted with browser dictation, speech playback, Roman Hindi patterns, ti
 ## Final conversation release
 
 Codex extended the Web Speech hook and React controls, added a read-only voice path, investigated catalog matching, tightened sensitive-text handling, updated the asset probe and wrote integration and browser regressions. It also updated model-specific cost reporting without changing the grader or saved results. The assistant used Groq's public model pages for list rates. Two targeted GPT-OSS-20B voice searches used synthetic text, real MCP and a disposable PostgreSQL database. The browser tests simulate speech events. They cannot establish physical transcription quality, microphone permission behavior on every device or audible speaker output. The participant retains responsibility for the physical acceptance test and submission.
+
+## Voice cart correction
+
+Codex extended the conversation loop to handle reversible cart edits, added server-side selection checks and tested the workflow with simulated speech in Edge against real application tools. The official evaluation artifacts remain unchanged. Physical speech quality still requires a device check.

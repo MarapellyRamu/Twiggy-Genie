@@ -1,6 +1,7 @@
 import os
-from playwright.sync_api import expect, sync_playwright
+
 import pytest
+from playwright.sync_api import expect, sync_playwright
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -199,4 +200,132 @@ def test_conversation(server, user, call, width):
         page.wait_for_timeout(500)
         assert page.evaluate("starts===before")
         assert len(posts) == 2
+        browser.close()
+
+
+def exercise_order(page, base, token, state, *, approve=False):
+    """Mock only speech. Verify server state with independent authenticated reads."""
+    page.set_default_timeout(45000)
+    requests = []
+    page.on(
+        "request",
+        lambda r: (
+            requests.append(r.post_data_json["text"])
+            if r.url.endswith("/api/chat")
+            else None
+        ),
+    )
+    page.goto(base)
+    page.evaluate("v=>sessionStorage.token=v", token)
+    page.add_init_script("""
+      window.starts=0;
+      window.SpeechRecognition=class {
+        start(){window.rec=this; starts++}
+        abort(){this.aborted=true}
+        stop(){this.onend();this.onend()}
+        say(text){this.onresult({results:[Object.assign([{transcript:text}],{isFinal:true})]});this.onspeechend()}
+      };
+      speechSynthesis.speak=u=>window.reply=u;
+      speechSynthesis.cancel=()=>{};
+    """)
+    page.reload()
+    page.get_by_label("Speech pause").select_option("1000")
+    page.get_by_role("button", name="Voice Conversation", exact=True).click()
+
+    def phase(name):
+        expect(page.locator(".conversation strong")).to_have_text(name, timeout=45000)
+
+    def cart():
+        return state("view_cart")["cart"]
+
+    def say(text, manual=False):
+        n = len(requests)
+        starts = page.evaluate("starts")
+        if manual:
+            page.get_by_label("Message Genie").fill(text)
+            page.get_by_label("Send").click()
+        else:
+            phase("Listening")
+            page.evaluate("text=>rec.say(text)", text)
+        if text == "Preview order":
+            expect(page.locator(".modal")).to_be_visible(timeout=45000)
+            phase("Awaiting confirmation")
+        else:
+            phase("Speaking")
+            assert page.evaluate("starts") == starts
+            assert page.evaluate("!!reply.text")
+            page.evaluate("reply.onend();reply.onend()")
+            phase("Listening")
+            assert page.evaluate("starts") == starts + 1
+        assert requests[n:] == [text]
+
+    before = cart()
+    say("Find vegetarian biryani under 300 rupees without peanuts")
+    cards = page.locator(".dish")
+    ids = cards.evaluate_all("els=>els.map(el=>el.dataset.dishId)")
+    assert ids and len(ids) == len(set(ids))
+    assert cart() == before
+    say("Add the first option to my cart")
+    added = cart()
+    assert [(d["id"], d["quantity"]) for d in added["items"]] == [(ids[0], 1)]
+    assert added["version"] == before["version"] + 1 and added["budget"] == 300
+    assert "peanut" in added["limits"]["avoid"] and "veg" in added["limits"]["diets"]
+    assert str(added["total"]) in page.evaluate("reply.text")
+    say("Make it two")
+    assert cart() == added and "budget" in page.evaluate("reply.text").lower()
+    say("Replace it with something less spicy")
+    assert cards.evaluate_all("els=>els.map(el=>el.dataset.dishId)") == ids
+    current = cart()
+    if current != added:
+        assert current["version"] == added["version"] + 1
+        line = current["items"][0]
+        assert (
+            line["spice_level"] < added["items"][0]["spice_level"]
+            and line["restaurant_id"] == added["items"][0]["restaurant_id"]
+        )
+        assert (
+            line["veg_type"] == "veg"
+            and "peanut" not in line["allergens"]
+            and current["total"] <= 300
+        )
+    else:
+        assert "?" in page.evaluate("reply.text")
+    say("Show my cart")
+    assert cart() == current and str(current["total"]) in page.evaluate("reply.text")
+    say("Preview order")
+    assert cart() == current and not state("track_order")["orders"]
+    count = len(requests)
+    page.evaluate("rec.say('Confirm order');rec.onend()")
+    page.get_by_label("Close").click()
+    page.get_by_role("button", name="Resume").click()
+    phase("Listening")
+    page.evaluate("rec.say('Confirm order')")
+    phase("Awaiting confirmation")
+    assert len(requests) == count and not state("track_order")["orders"]
+    say("Show my cart", manual=True)
+    assert cart() == current and not state("track_order")["orders"]
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    if approve:
+        say("Preview order")
+        page.get_by_role("button", name="Confirm order").click()
+        expect(page.locator(".current")).to_have_text("PLACED", timeout=15000)
+        assert len(state("track_order")["orders"]) == 1 and not cart()["items"]
+    else:
+        page.get_by_role("button", name="End Voice Conversation").click()
+    return len(requests), len(ids), current["total"]
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_voice_checkout(server, user, call, width):
+    h = user(city="Hyderabad", budget=2000)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL", "msedge"))
+        page = browser.new_page(viewport={"width": width, "height": 850})
+        exercise_order(
+            page,
+            str(server.base_url),
+            h["Authorization"][7:],
+            lambda name: call(h, name),
+            approve=True,
+        )
         browser.close()

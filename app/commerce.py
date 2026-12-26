@@ -2,6 +2,7 @@ import math
 import re
 import secrets
 import time
+from contextvars import ContextVar
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -272,10 +273,40 @@ def invalidate(u):
     u.version += 1
 
 
+# Populated only by the authenticated, in-process chat client. The SDK
+# inherits this request-local object when its transport task starts.
+chat_guard = ContextVar("chat_guard", default=None)
+
+
+def merge_limits(existing, rules):
+    limits = existing.copy()
+    for field in ("budget", "eta"):
+        if field in rules:
+            limits[field] = min(limits.get(field, 100000), rules[field])
+    if rules.get("diet"):
+        limits["diets"] = sorted(set(limits.get("diets", [])) | {rules["diet"]})
+    if rules.get("avoid"):
+        limits["avoid"] = sorted(
+            set(limits.get("avoid", [])) | set(normalize(rules["avoid"]))
+        )
+    return limits
+
+
 def edit(s, u, key, n, mode="add", replacement=None):
     require(
         type(n) == int and 0 <= n <= 20 and (n or mode == "set"), "invalid_quantity"
     )
+    guard = chat_guard.get()
+    if guard:
+        require(u.version == guard["version"], "cart_changed_review_first")
+        if guard.get("selection"):
+            latest = u.chat[-1].get("selection") if u.chat else None
+            require(
+                latest and latest["id"] == guard["selection"],
+                "options_changed_search_again",
+            )
+        for rules in guard.get("rules", []):
+            u.limits = merge_limits(u.limits, rules)
     c = u.cart.copy()
     if mode != "add":
         require(key in c, "item_not_in_cart")
@@ -288,7 +319,19 @@ def edit(s, u, key, n, mode="add", replacement=None):
         del c[key]
     u.cart = c
     invalidate(u)
-    return dict(cart=cart(s, u))
+    saved = cart(s, u)
+    if guard and guard.get("dish"):
+        expected = guard["dish"]
+        actual = next((d for d in saved["items"] if d["id"] == key), None)
+        require(
+            actual
+            and all(
+                actual[k] == expected[k]
+                for k in ("name", "restaurant_id", "price", "spice_level", "eta")
+            ),
+            "options_changed_search_again",
+        )
+    return dict(cart=saved)
 
 
 def preview(s, u, stage=1):

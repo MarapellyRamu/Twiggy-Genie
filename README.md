@@ -12,11 +12,11 @@ Request an isolated evaluation token with POST `/api/eval/token` on the producti
 
 **Text** works without speech support. Enter a request and press Send. In the web app, use Review order and the on-screen confirmation button for a simulated purchase. Totals above ₹2,000 require a separate second approval.
 
-**Voice Conversation** is opt-in. Choose a pause of 1, 1.5 or 2.5 seconds and start with an empty draft. Allow microphone access. Say “Find vegetarian biryani” or “View cart”. Read-only requests with a supported opening can send automatically once all speech segments are final. You can tap the draft to interrupt. Watch the tool trace while Genie thinks. Playback ends before the next listening turn. Select End Voice Conversation to stop. A browser refusal pauses the loop. Tap Resume to retry, or end the conversation to keep editing the draft.
+**Voice Conversation** is opt-in. Choose a pause of 1, 1.5 or 2.5 seconds, start with an empty draft and allow microphone access. Once recognition finalizes, supported searches, menus, cart edits, cart summaries, previews and tracking requests send automatically. Listening resumes after playback. Use End Voice Conversation to stop.
 
-Cart changes, cancellations, ambiguous statements and approval phrases require review. They do not auto-send. End the conversation before manually sending an edit. Use the on-screen cart and order controls for approval and cancellation. Browser recognition can mishear words, split speech or stop early. Test this workflow on the intended device.
+Review a held draft by editing it to a supported non-purchase request and pressing Send. Use Resume to listen again. Preview suspends listening. Close the preview and tap Resume to continue. Placement and cancellation require deliberate on-screen approval. Orders above ₹2,000 require a second approval. If a connection drops during an edit, check the cart before repeating it.
 
-**Physical acceptance check** — Start Voice Conversation, say “Find vegetarian biryani”, pause and listen for one reply. When listening resumes, say “View cart”. After its reply, say “Confirm order”. Expect a held draft and no new order. End Voice Conversation and verify the mic stays off.
+**Device check** — In Hyderabad, say “Find vegetarian biryani under 300 rupees without peanuts”, then “Add the first option”, “Make it two” and “Show my cart”. Check the selected dish and total. The ₹300 cap should prevent doubling this selection. Say “Preview order”, close the preview, tap Resume and say “Confirm order”. Expect a held draft and no new order. Simulated browser tests do not establish microphone accuracy or audible playback.
 
 ## Editable dictation and meal suggestions
 
@@ -38,7 +38,7 @@ The welcome screen offers breakfast from 05:00, lunch from 11:00, evening snacks
 | M3 | Authenticated Streamable HTTP and evaluation-token issuance. The table below lists eight required tools and two helpers |
 | M4–M5 | Groq planning with typed MCP execution, deterministic eligibility, scoped approvals and replay protection |
 | M6 | Preserved 40-case reports and grading logic. The latest full score predates this release |
-| Additional features | SSE chat and tracking, local-time meal ideas, personal ranking, Roman Hindi patterns, dictation, read-aloud and hands-free browsing |
+| Additional features | SSE chat and tracking, local-time meal ideas, personal ranking, Roman Hindi patterns, dictation, read-aloud and hands-free cart editing |
 
 Group ordering and weather are outside this release. Browser audio quality, free-tier availability and unsupported language variants remain limitations. See [the progress log](PROGRESS.md) for test scope.
 

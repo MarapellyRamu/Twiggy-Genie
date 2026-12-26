@@ -41,19 +41,31 @@ type Phase =
   | "Error";
 type Submit = (words: string, signal: AbortSignal) => Promise<string>;
 
-// Only positive information requests may leave the draft automatically.
+// Classify a single utterance. The server independently decides tool permissions.
 function eligible(words: string) {
   const text = words
     .toLowerCase()
     .replace(/[.!?]+$/, "")
     .trim();
   if (
-    /\b(?:yes|yeah|ok|okay|confirm|approve|accept|buy|order|checkout|pay|cancel|place|remove|add|delete|replace|swap|make|submit|send|put|haan|han|kar|karo|mat|password|token|address|secret|bearer)\b|@/i.test(
+    /^(?:preview(?: my order| order)?|checkout|check out|(?:track|show|where is)(?: my| the)?(?: existing)? order(?: status)?)$/.test(
+      text,
+    )
+  )
+    return true;
+  if (
+    /^(?:please )?add (?:the|an?|one|that|this|it|option|dish|item)$/.test(
+      text,
+    ) ||
+    /\b(?:yes|yeah|ok|okay|confirm|approve|accept|buy|order|pay|cancel|place|delete|submit|send|put|haan|han|mat|password|token|address|secret|bearer|never|not|don't)\b|@/i.test(
       text,
     )
   )
     return false;
   return (
+    /^(?:please )?(?:add (?:the )?(?:first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th)(?: option| one| dish| item)?(?: to (?:my |the )?cart)?|add (?:the )?[a-z][\w ()-]+|i want (?:that|this|the) combo|make (?:it|that) (?:one|two|three|four|five|ten|\d+)|remove (?:that item|it|this item|the [a-z ]+)(?: from (?:my |the )?cart)?|(?:swap|replace) (?:that|it|this|that item|the dish) (?:with |for )?(?:something |a )?(?:less spicy|milder)(?: option| dish)?|open (?:the )?menu(?: .+)?|isko (?:ek|do|teen) kar do)$/.test(
+      text,
+    ) ||
     /^(?:cart dikhao|(?:breakfast|lunch|evening snack|dinner) ideas)$/.test(
       text,
     ) ||
@@ -67,6 +79,7 @@ export function useVoice(edit: (draft: string) => void, submit: Submit) {
   const send = useRef(submit);
   send.current = submit;
   const conversation = useRef<AbortController | null>(null);
+  const paused = useRef(false);
   const [phase, setPhase] = useState<Phase>("Idle");
   const [pause, setPause] = useState(1500);
   const watchdog = useRef<number | undefined>(undefined);
@@ -98,10 +111,19 @@ export function useVoice(edit: (draft: string) => void, submit: Submit) {
     setPhase(message && message !== "Dictation cancelled." ? "Error" : "Idle");
   }
   function end() {
+    paused.current = false;
     conversation.current?.abort();
     conversation.current = null;
     cancel();
     stop();
+  }
+  function suspend() {
+    if (!conversation.current) return;
+    paused.current = true;
+    cancel();
+    stop();
+    setPhase("Awaiting confirmation");
+    setStatus("Review on screen. Tap Resume to continue listening.");
   }
   useEffect(() => {
     window.addEventListener("pagehide", end);
@@ -123,7 +145,7 @@ export function useVoice(edit: (draft: string) => void, submit: Submit) {
     setStatus("Checking with Genie…");
     try {
       const reply = await send.current(text, run.signal);
-      if (run.signal.aborted) return;
+      if (run.signal.aborted || paused.current) return;
       if (!reply) return cancel("Voice paused. Check the chat or try again.");
       setPhase("Speaking");
       setStatus("Playing Genie's reply");
@@ -169,7 +191,7 @@ export function useVoice(edit: (draft: string) => void, submit: Submit) {
           if (!eligible(words)) {
             setPhase("Awaiting confirmation");
             setStatus(
-              "Nothing sent. Edit your draft or use the cart controls for approval.",
+              "Nothing sent. Edit and send a cart request, or use the on-screen approval controls.",
             );
             return;
           }
@@ -224,7 +246,9 @@ export function useVoice(edit: (draft: string) => void, submit: Submit) {
               : 10000,
           );
         if (run) {
-          setStatus("Searches send automatically. Tap the draft to edit.");
+          setStatus(
+            "Searches and cart edits send automatically. Tap the draft to edit.",
+          );
           return;
         }
         setStatus(
@@ -347,14 +371,28 @@ export function useVoice(edit: (draft: string) => void, submit: Submit) {
     setPause,
     begin,
     end,
+    suspend,
+    review: (text: string) => {
+      const run = conversation.current;
+      if (!run || !["Error", "Awaiting confirmation"].includes(phase)) return;
+      if (!eligible(text)) {
+        setStatus(
+          "Try a clear search or cart command. Approve orders only on screen.",
+        );
+        return;
+      }
+      paused.current = false;
+      void answer(text, run);
+    },
     active: !!conversation.current,
     resume: () => {
       if (
         conversation.current &&
         !mic.current &&
         !audio.current &&
-        phase === "Error"
+        (phase === "Error" || phase === "Awaiting confirmation")
       ) {
+        paused.current = false;
         edit("");
         listen("");
       }

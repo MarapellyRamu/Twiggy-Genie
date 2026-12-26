@@ -89,3 +89,11 @@ The stable checkpoint is checkpoint/pre-conversation. Work was isolated on relea
 Production served the same JS and CSS filenames as the build, with HTTP 200 and the expected MIME types on repeat checks. The first readiness assertion during rollout failed before asset logging. Production signup, login, profile persistence, fresh evaluation tokens and two isolated official MCP clients passed. The clients exercised all eight mandatory tools. A synthetic ₹2,058 cart required two approvals. The test rejected missing, foreign, stale and replayed approvals, observed PLACED then ACCEPTED and persisted CANCELLED after a valid cancellation. Repeated cancellation was rejected.
 
 Edge verified the mobile conversation loop using simulated speech, held spoken confirmation, then tested desktop add, Hinglish quantity and dietary rejection. The browser also reported a 404 for the default favicon. The follow-up adds a same-origin SVG. The local refresh check returned HTTP 200 with image/svg+xml and zero console errors. The full suite covers 30ad8a2. The icon-only frontend follow-up keeps the JS and CSS filenames unchanged.
+
+## Voice cart correction from 89d4ec4
+
+Supported voice turns now edit the cart and open a protected preview. Selection uses unique displayed dish IDs, with a separate cart version check. Held drafts allow edits and Send. Close preview and use Resume to continue. Spoken approval and cancellation cannot execute purchase tools.
+
+The full local run passed 64 tests in 267.97 seconds. The affected PostgreSQL run passed 48 in 110.11 seconds. After keeping the milder replacement lookup internal and rechecking its dish at mutation time, nine PostgreSQL tests and both desktop and mobile Edge checkout tests passed again. They checked persisted state, the ₹300 budget refusal, unchanged displayed cards, held approval and explicit local confirmation. Edge used simulated recognition and synthesis. The frontend build passed with dependency directive warnings. The history scan found zero secret patterns.
+
+The historical 35/40 official run evaluated c89627d, recorded in 7e2153f. This correction did not rerun the live benchmark or change the reports.

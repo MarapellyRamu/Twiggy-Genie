@@ -378,8 +378,11 @@ function Home() {
     ask(text, { voice: true }, signal),
   );
   const locked = useRef(false);
+  const listId = useRef("");
+  const reviewing =
+    voice.active && ["Error", "Awaiting confirmation"].includes(voice.phase);
   useEffect(() => {
-    if (panel) voice.end();
+    if (panel && panel !== "review") voice.end();
   }, [panel]);
   const lastReply = chat.at(-1)?.message;
   useEffect(() => {
@@ -490,6 +493,10 @@ function Home() {
     let reply = "";
     let interrupted = false;
     const seen = new Set<string>();
+    const follows =
+      /^(?:please )?(?:add|i want|remove|make|replace|swap|isko|(?:show|view|open)(?: me)?(?: the)? menu)\b/i.test(
+        text.trim(),
+      );
     type("");
     open("");
     preview(undefined);
@@ -510,24 +517,32 @@ function Home() {
           }
           if (x.tool) {
             const r = x.result;
+            if (x.list_id) listId.current = x.list_id;
             append({
               tool: x.tool,
+              listId: x.list_id,
               ok: r.ok,
               dishes: r.dishes?.filter(
                 (d: Data) => !seen.has(d.id) && seen.add(d.id),
               ),
               restaurants: r.restaurants,
             });
-            if (!r.ok) interrupted = true;
             if (r.cart) set(r.cart);
             if (r.confirmation_id) {
+              voice.suspend();
               preview(r);
               open("review");
             }
             if (r.order) open("orders");
           }
         },
-        { text, ...extra },
+        {
+          text,
+          ...(follows
+            ? { list_id: listId.current, cart_version: cart.version }
+            : {}),
+          ...extra,
+        },
         signal,
       );
       if (signal) return;
@@ -679,12 +694,7 @@ function Home() {
                           key={r.id}
                           disabled={busy}
                           onClick={() =>
-                            work(async () => {
-                              const menu = await tool("get_menu", {
-                                restaurant_id: r.id,
-                              });
-                              append({ ...menu, tool: "get_menu" });
-                            })
+                            ask("View menu " + r.id, { list_id: x.listId })
                           }
                         >
                           <b>
@@ -701,7 +711,7 @@ function Home() {
                 {x.dishes?.length > 0 && (
                   <div className="cards">
                     {x.dishes.map((d: Data) => (
-                      <div className="dish" key={d.id}>
+                      <div className="dish" key={d.id} data-dish-id={d.id}>
                         <small>
                           {d.restaurant} · ★{" "}
                           {
@@ -725,10 +735,7 @@ function Home() {
                           <button
                             disabled={busy}
                             onClick={() =>
-                              work(async () => {
-                                await tool("add_to_cart", { dish_id: d.id });
-                                append({ tool: "add_to_cart", ok: true });
-                              })
+                              ask("Add " + d.id, { list_id: x.listId })
                             }
                           >
                             <Plus />
@@ -750,7 +757,7 @@ function Home() {
                 {voice.active ? (
                   <>
                     <strong role="status">{voice.phase}</strong>
-                    {voice.phase === "Error" && (
+                    {reviewing && (
                       <button disabled={busy} onClick={voice.resume}>
                         Resume
                       </button>
@@ -784,7 +791,9 @@ function Home() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!voice.active && !voice.listening) ask(input);
+                if (busy || voice.listening) return;
+                if (reviewing) voice.review(input);
+                else if (!voice.active) ask(input);
               }}
             >
               <input
@@ -817,7 +826,10 @@ function Home() {
               )}
               <button
                 disabled={
-                  busy || voice.active || voice.listening || !input.trim()
+                  busy ||
+                  (voice.active && !reviewing) ||
+                  voice.listening ||
+                  !input.trim()
                 }
                 aria-label="Send"
               >
@@ -869,6 +881,7 @@ function Home() {
                     save(await request("profile", profile(f), "PUT"));
                     await tool("view_cart");
                     show([]);
+                    listId.current = "";
                     open("");
                   });
                 }}
