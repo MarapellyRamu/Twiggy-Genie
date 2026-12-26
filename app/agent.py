@@ -12,7 +12,7 @@ from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from .commerce import ALIASES, normalize
+from .commerce import ALIASES, compatible, normalize
 from .db import Order, account
 from .seed import ALL
 
@@ -23,6 +23,7 @@ class Turn(BaseModel):
     confirmation_id: str | None = None
     cancel_id: str | None = None
     live: bool = False
+    voice: bool = False
 
 
 def event(**kw):
@@ -47,6 +48,12 @@ def hinglish(text):
     if text in ("cart dikhao", "mera cart dikhao", "cart dikha do"):
         return "view cart"
     for pattern, replacement in (
+        (r"\b(?:biriyani|biriani|briyani|biryany|biryaani)\b", "biryani"),
+        (r"\b(?:vegeterian|vegitarian|vegetarin)\b", "vegetarian"),
+        (
+            r"\b(?:ek|do|teen) (?=plates? |portions? )",
+            lambda m: {"ek": "1 ", "do": "2 ", "teen": "3 "}[m[0].strip()],
+        ),
         (
             r"(?:₹|rs\.?\s*)?(\d+)\s*(?:rupaye|rupees)?\s*ke (?:andar|neeche)",
             r"under \1",
@@ -241,11 +248,21 @@ def redacted(x):
         return list(map(redacted, x))
     if isinstance(x, dict):
         return {k: redacted(v) for k, v in public(x).items()}
+    if isinstance(x, str):
+        return re.sub(
+            r"(?i)\b(?:bearer\s+\S+|(?:password|token|secret|address|api[ _-]?key)\s*[:=]?\s+.*|[\w.-]+@[\w.-]+|[\w-]{32,})",
+            "[private]",
+            x,
+        )
     return x
 
 
 def servings(text):
-    m = re.search(
+    portions = re.search(
+        r"\b(\d+|one|two|three|four|five|ten)\s+(?:plates?|portions?|servings?|people)\b",
+        text,
+    )
+    m = portions or re.search(
         r"\b(?:order|for|bring|get me|add|make it)\s+(\d+|one|two|three|four|five|ten)\b(?!\s*(?:minutes?|mins?|rupees|rs\b|inr))",
         text,
     )
@@ -498,7 +515,40 @@ async def drive(turn, token):
     original = turn.text.lower().strip(" .!")
     text = hinglish(original)
     ceiling = spice_ceiling(text)
-    intent = cart_intent(text)
+    intent = "browse" if turn.voice else cart_intent(text)
+    if re.search(
+        r"(?i)\b(?:bearer\s+|password\b|api[ _-]?key\b|my address\b|token\b)|[\w-]{32,}",
+        original,
+    ):
+        yield event(
+            message="Keep account details private. Use your profile for address changes.",
+            clarify=True,
+        )
+        return
+    if turn.voice and (
+        turn.confirmation_id
+        or turn.cancel_id
+        or re.search(
+            r"\b(?:confirm|yes|order|cancel|pay|add|edit|change|place|checkout|remove|swap|replace|make|approve|haan|kar|karo)\b",
+            original,
+        )
+    ):
+        yield event(
+            message="Nothing changed. Review this request on screen.", clarify=True
+        )
+        return
+    if re.fullmatch(r"(?:please )?(?:swap|replace)(?: it| that| this)?", text):
+        yield event(
+            message="What would you like instead? You can ask for a less spicy replacement.",
+            clarify=True,
+        )
+        return
+    if re.fullmatch(
+        r"(?:please )?(?:do not|don't|don’t|never) (?:place (?:the |my |an )?)?order(?: it)?(?: yet)?",
+        text,
+    ):
+        yield event(message="No order placed. Your cart is unchanged.")
+        return
     add_only = intent == "add" and bool(NO_CHECKOUT.search(text))
     history, profile, diets, favorites = await asyncio.to_thread(context, text in MEALS)
     results = []
@@ -522,6 +572,13 @@ async def drive(turn, token):
 
         async def invoke(name, args):
             nonlocal added
+            if turn.voice and name not in {
+                "view_cart",
+                "track_order",
+                "search_restaurants",
+                "get_menu",
+            }:
+                raise ValueError("Voice browsing is read-only")
             if name == "search_restaurants" and ceiling is not None:
                 args = {**args, "min_spice": 0, "max_spice": ceiling}
             response = await session.call_tool(name, args)
@@ -635,14 +692,14 @@ async def drive(turn, token):
             if text == "do not order" or re.search(r"\b(?:mat|nahi)\b", text):
                 yield event(message="No order placed. Your cart is unchanged.")
                 return
-            if limits.get("avoid") and "do not add" in text:
-                yield await invoke("set_constraints", {"avoid": limits["avoid"]})
-                yield event(
-                    message="Exclusions updated for this cart. Nothing added."
-                    if results[-1]["ok"]
-                    else results[-1]["error"].replace("_", " ").capitalize() + "."
-                )
-                return
+            exclusion_only = (
+                not turn.voice
+                and limits.get("avoid")
+                and "do not add" in text
+                and not re.search(r"\b(?:find|show|suggest|search)\b", text)
+            )
+            if exclusion_only:
+                limits = {"avoid": limits["avoid"]}
             rejection = dietary_conflict(
                 text, [profile["diet"], *diets, limits.get("diet")]
             )
@@ -679,15 +736,41 @@ async def drive(turn, token):
             if intent == "add":
                 text = NO_CHECKOUT.sub("", text).strip(" ,.!")
                 text = re.sub(r"\s+(?:but|and|please)$", "", text).rstrip(",")
-            if limits and intent != "browse":
+            if limits and (intent != "browse" or exclusion_only):
+                yield await invoke("view_cart", {})
+                current = results[-1].get("cart")
+                if not current:
+                    yield event(message="I couldn't check your cart. Please try again.")
+                    return
+                if current["items"] and (
+                    current["total"] > limits.get("budget", current["budget"])
+                    or current["eta"] > limits.get("eta", 100000)
+                    or any(
+                        not compatible(
+                            d, limits.get("diet", "nonveg"), limits.get("avoid", [])
+                        )
+                        for d in current["items"]
+                    )
+                ):
+                    yield event(
+                        message="That limit conflicts with your cart. Please edit the cart first. Nothing changed.",
+                        clarify=True,
+                    )
+                    return
                 yield await invoke("set_constraints", limits)
+                if exclusion_only and results[-1]["ok"]:
+                    yield event(
+                        message="Exclusions updated for this cart. Nothing added."
+                    )
+                    return
                 if not results[-1]["ok"]:
                     yield event(
                         message=results[-1]["error"].replace("_", " ").capitalize()
                         + ". Please check your cart."
                     )
                     return
-            yield await invoke("view_cart", {})
+            if not results or not results[-1].get("cart"):
+                yield await invoke("view_cart", {})
             basket = results[-1].get("cart")
             if not basket:
                 yield event(message="I couldn't read your cart. Please try again.")
@@ -718,6 +801,11 @@ async def drive(turn, token):
                     message="Use a positive quantity or remove the dish.", clarify=True
                 )
                 return
+            if resize and (turn.voice or len(basket["items"]) != 1):
+                yield event(
+                    message="Please choose one cart item to change.", clarify=True
+                )
+                return
             if resize and len(basket["items"]) == 1:
                 yield await invoke(
                     "edit_cart",
@@ -733,12 +821,77 @@ async def drive(turn, token):
                     )
                 return
 
+            if (
+                intent != "browse"
+                and re.search(r"\b(?:swap|replace)\b", text)
+                and ceiling is not None
+                and not conflict
+            ):
+                lines = basket["items"]
+                targets = (
+                    lines
+                    if len(lines) == 1
+                    else [
+                        x
+                        for x in lines
+                        if any(
+                            w in text.split()
+                            for w in x["name"].lower().split()
+                            if len(w) > 3
+                        )
+                    ]
+                )
+                if len(targets) != 1:
+                    yield event(message="Which item should I replace?", clarify=True)
+                    return
+                old = targets[0]
+                yield await invoke("get_menu", {"restaurant_id": old["restaurant_id"]})
+                options = [
+                    x
+                    for x in results[-1].get("dishes") or []
+                    if x["restaurant_id"] == old["restaurant_id"]
+                    and x["spice_level"] < old["spice_level"]
+                    and x["id"] not in {item["id"] for item in lines}
+                    and basket["total"] + (x["price"] - old["price"]) * old["quantity"]
+                    <= basket["budget"]
+                ]
+                if not options:
+                    yield event(
+                        message="No milder option fits this cart. Would you like to keep your current dish?",
+                        clarify=True,
+                    )
+                    return
+                yield await invoke(
+                    "edit_cart",
+                    dict(
+                        dish_id=old["id"],
+                        quantity=old["quantity"],
+                        replacement_id=options[0]["id"],
+                    ),
+                )
+
+                updated = results[-1]
+                await asyncio.to_thread(remember, turn.text, results)
+                yield event(
+                    message=f"Replaced with a milder dish. Cart total ₹{updated['cart']['total']}."
+                    if updated["ok"]
+                    else "I couldn't replace the dish. Please review your cart."
+                )
+                return
+
             search_answered = False
 
             async def resolve_search(args, prepare, qty):
                 nonlocal search_answered
                 # A meal request can prepare a cart, never authorize checkout.
                 literal_filters(args)
+                # The catalog calls it Veg Dum Biryani. A dietary adjective
+                # is a constraint, not part of a literal substring search.
+                if re.search(
+                    r"\b(?:veg(?:etarian)?|jain)\s+(?:dum\s+)?biryani\b", text
+                ):
+                    args["query"] = "biryani"
+                    args.pop("cuisine", None)
                 args.pop("match_text", None)
                 args.pop("exact_price", None)
                 if intent == "browse":
@@ -786,6 +939,10 @@ async def drive(turn, token):
                     )
                     return
                 per_item = (basket["budget"] - basket["total"]) // qty
+                if intent == "browse" and qty > 1:
+                    args["max_price"] = (
+                        min(args.get("max_price") or 100000, basket["budget"]) // qty
+                    )
                 if prepare:
                     args["max_price"] = min(args.get("max_price") or 100000, per_item)
                     if basket["items"]:
@@ -800,7 +957,8 @@ async def drive(turn, token):
                     budget_ceiling = min(
                         limits.get("budget", basket["budget"]), basket["budget"]
                     )
-                    reason = f"No exact match in {profile['city']} within ₹{budget_ceiling} for {qty} portion{'s' if qty != 1 else ''}."
+                    kind = "biryani" if "biryani" in text else "dish"
+                    reason = f"No matching {kind} at an open restaurant in {profile['city']} within ₹{budget_ceiling} for {qty} portion{'s' if qty != 1 else ''} with these filters."
                     if prepare and qty > 1:
                         reason += f" That allows ₹{per_item} per portion."
                     if (
@@ -814,14 +972,11 @@ async def drive(turn, token):
                             if k
                             not in ("query", "cuisine", "match_text", "exact_price")
                         }
-                        yield event(
-                            message=reason
-                            + " Checking other options with the same safety limits."
-                        )
                         yield await invoke("search_restaurants", broader)
                         if results[-1].get("dishes"):
                             yield event(
-                                message="Would you like one of these alternatives instead?",
+                                message=reason
+                                + " Would you like one of these alternatives instead?",
                                 alternative=True,
                                 clarify=True,
                             )
@@ -860,7 +1015,20 @@ async def drive(turn, token):
             # An explicit cart-only request can use catalog resolution even
             # when the planner is unavailable. Keep ingredient refusals intact.
             if not live or (
-                (add_only or text != original or text == "view cart") and not conflict
+                (
+                    add_only
+                    or text != original
+                    or re.fullmatch(
+                        r"(?:show|view|what's in) (?:me )?(?:my |the )?cart", text
+                    )
+                    or (
+                        intent == "browse"
+                        and re.search(
+                            r"\b(?:veg(?:etarian)?|jain)\s+(?:dum\s+)?biryani\b", text
+                        )
+                    )
+                )
+                and not conflict
             ):
                 name, args = simple(text, history, basket)
                 if intent == "browse" and name not in (
@@ -914,14 +1082,14 @@ async def drive(turn, token):
                                     ]
                                 ),
                                 cart=redacted(basket),
-                                request=turn.text,
+                                request=redacted(turn.text),
                             )
                         ),
                     ),
                 ]
                 for step in range(6):
                     data = await completion(messages, specs)
-                    yield event(usage=data.get("usage", {}))
+                    yield event(usage=data.get("usage", {}), model=data.get("model"))
                     msg = data["choices"][0]["message"]
                     calls = msg.get("tool_calls") or []
                     f = calls[0]["function"] if calls else {"name": "finish"}
@@ -994,8 +1162,12 @@ async def drive(turn, token):
                         break
                     args = json.loads(f["arguments"])
                     if name == "set_constraints":
-                        args.pop("budget", None)
-                        args.pop("eta", None)
+                        # Only explicit, validated limits above may change a saved cart.
+                        yield event(
+                            message="Please specify a dish or a new budget for this cart.",
+                            clarify=True,
+                        )
+                        return
                     if name == "search_restaurants":
                         prepare = args.pop("prepare", False) is True
                         portions = args.pop("portions", 1)
@@ -1011,55 +1183,6 @@ async def drive(turn, token):
                             yield chunk
                         break
                     yield await invoke(name, args)
-                    if (
-                        name == "get_menu"
-                        and re.search(r"\b(?:swap|replace)\b", text)
-                        and re.search(r"\b(?:less spicy|milder)\b", text)
-                    ):
-                        lines = basket["items"]
-                        targets = (
-                            lines
-                            if len(lines) == 1
-                            else [
-                                x
-                                for x in lines
-                                if any(
-                                    w in text.split()
-                                    for w in x["name"].lower().split()
-                                    if len(w) > 3
-                                )
-                            ]
-                        )
-                        if len(targets) != 1:
-                            yield event(
-                                message="Which item should I replace?", clarify=True
-                            )
-                            return
-                        old = targets[0]
-                        options = [
-                            x
-                            for x in results[-1].get("dishes") or []
-                            if x["restaurant_id"] == old["restaurant_id"]
-                            and x["spice_level"] < old["spice_level"]
-                            and basket["total"]
-                            + (x["price"] - old["price"]) * old["quantity"]
-                            <= basket["budget"]
-                        ]
-                        if not options:
-                            yield event(
-                                message="No milder option fits this cart. Would you like to keep your current dish?",
-                                clarify=True,
-                            )
-                            return
-                        yield await invoke(
-                            "edit_cart",
-                            dict(
-                                dish_id=old["id"],
-                                quantity=old["quantity"],
-                                replacement_id=options[0]["id"],
-                            ),
-                        )
-                        break
                     if name == "preview_order" or not results[-1]["ok"]:
                         break
                     messages.extend(
@@ -1097,11 +1220,11 @@ async def drive(turn, token):
                 else "You have no orders yet."
             )
         elif last.get("dishes") is not None:
-            reply = (
-                "Here are options that fit your filters."
-                if last["dishes"]
-                else "No matches. Would you like a different cuisine?"
-            )
+            if last["dishes"]:
+                top = last["dishes"][0]
+                reply = f"{len(last['dishes'])} options fit your filters. The top match costs ₹{top['price']} and takes about {top['eta']} minutes."
+            else:
+                reply = "No matches. Would you like a different cuisine?"
         elif added and intent == "add":
             reply = f"Added to your cart. Cart total ₹{last['cart']['total']}. No order was placed."
         else:

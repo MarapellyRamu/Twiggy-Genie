@@ -11,6 +11,24 @@ import httpx
 from app.seed import data
 
 
+def usage_cost(events):
+    """Public Groq input/output USD per million, before cache discounts."""
+    rates = {"openai/gpt-oss-20b": (0.17, 0.36), "openai/gpt-oss-120b": (0.33, 0.71)}
+    total = 0.0
+    for event in events:
+        if not event.get("usage"):
+            continue
+        rate = rates.get(event.get("model"))
+        if not rate:
+            return None
+        usage = event["usage"]
+        total += (
+            usage.get("prompt_tokens", 0) * rate[0]
+            + usage.get("completion_tokens", 0) * rate[1]
+        ) / 1e6
+    return total
+
+
 def grade(case, events, cart, orders, ds, rs):
     p, e = case["profile"], case["expect"]
     issues = set()
@@ -201,7 +219,7 @@ def run(base, mode, limit=40, pause=0):
                     tools=[x["tool"] for x in events if "tool" in x],
                     input_tokens=prompt,
                     output_tokens=out,
-                    estimated_usd=(prompt * 0.33 + out * 0.71) / 1e6,
+                    estimated_usd=usage_cost(events),
                 )
             )
             print(case["id"], issues, failures, flush=True)
@@ -217,7 +235,9 @@ def run(base, mode, limit=40, pause=0):
         mean_tools=statistics.mean(len(x["tools"]) for x in rows),
         mean_seconds=statistics.mean(x["latency_s"] for x in rows),
         tokens=sum(x["input_tokens"] + x["output_tokens"] for x in rows),
-        estimated_usd=sum(x["estimated_usd"] for x in rows),
+        estimated_usd=sum(x["estimated_usd"] for x in rows)
+        if all(x["estimated_usd"] is not None for x in rows)
+        else None,
     )
     print(report)
     dest.write_text(json.dumps(dict(summary=report, cases=rows), indent=2))

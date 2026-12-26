@@ -114,7 +114,12 @@ async function request(path: string, body?: Data, method?: string) {
   }
   if (!res.ok) {
     const e = await res.json().catch(() => ({}));
-    throw Error(labels(e.error || e.detail || "Connection failed"));
+    const reason = e.error || e.detail;
+    throw Error(
+      typeof reason === "string"
+        ? labels(reason)
+        : "Check your details and try again.",
+    );
   }
   return res.json();
 }
@@ -369,29 +374,57 @@ function Home() {
     [chat, show] = useState<Data[]>([]),
     [mode, connect] = useState("");
   const end = useRef<HTMLDivElement>(null);
-  const voice = useVoice(type);
+  const voice = useVoice(type, (text, signal) =>
+    ask(text, { voice: true }, signal),
+  );
+  const locked = useRef(false);
+  useEffect(() => {
+    if (panel) voice.end();
+  }, [panel]);
   const lastReply = chat.at(-1)?.message;
   useEffect(() => {
-    if (voice.auto && lastReply) voice.speak(lastReply, chat.length - 1);
+    if (!voice.active && voice.auto && lastReply)
+      voice.speak(lastReply, chat.length - 1);
   }, [chat.length]);
   function append(x: Data) {
     show((c) => [...c, x]);
   }
   async function work(f: () => Promise<void>) {
-    if (busy) return;
+    if (locked.current) return;
+    locked.current = true;
     wait(true);
     fail("");
     try {
       await f();
     } catch (e) {
-      fail(String(e));
+      if (!(e instanceof DOMException && e.name === "AbortError"))
+        fail(
+          e instanceof TypeError
+            ? "Connection interrupted. Check your cart before retrying."
+            : e instanceof Error
+              ? e.message
+              : "Unable to complete this request.",
+        );
     } finally {
+      locked.current = false;
       wait(false);
     }
   }
   async function tool(name: string, body: Data = {}) {
     const r = await request("tools/" + name, body);
-    if (!r.ok) throw Error(labels(r.error));
+    if (!r.ok) {
+      const guidance: Record<string, string> = {
+        budget_exceeded:
+          "This change exceeds your budget. Try a smaller quantity.",
+        one_restaurant_per_cart:
+          "Choose a dish from the restaurant already in your cart.",
+        diet_or_allergen_conflict:
+          "This dish conflicts with your dietary or allergy settings.",
+        cannot_cancel: "The cancellation window has closed.",
+        empty_cart: "Add a dish before reviewing your order.",
+      };
+      throw Error(guidance[r.error] || labels(r.error || "Please try again."));
+    }
     if (r.cart) set(r.cart);
     return r;
   }
@@ -402,8 +435,31 @@ function Home() {
     });
     const ac = new AbortController();
     async function follow() {
+      let failures = 0;
       while (!ac.signal.aborted) {
-        await stream("events", history, undefined, ac.signal);
+        try {
+          await stream(
+            "events",
+            (next) => {
+              failures = 0;
+              history((prev) =>
+                prev.length === next.length &&
+                prev.every(
+                  (o, i) =>
+                    o.order_id === next[i].order_id &&
+                    o.status === next[i].status,
+                )
+                  ? prev
+                  : next,
+              );
+            },
+            undefined,
+            ac.signal,
+          );
+        } catch (e) {
+          if (ac.signal.aborted) return;
+          if (++failures >= 3) throw e;
+        }
         if (!ac.signal.aborted)
           await new Promise((resolve) => setTimeout(resolve, 1500));
       }
@@ -417,30 +473,52 @@ function Home() {
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [chat]);
-  function ask(text: string, extra: Data = {}) {
-    if (!text.trim() || busy) return;
-    voice.stop();
-    voice.cancel();
+  async function ask(
+    text: string,
+    extra: Data = {},
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (!text.trim() || locked.current || signal?.aborted) return "";
+    if (
+      !extra.confirmation_id &&
+      /^(?:yes,? )?confirm(?: again| (?:the )?order)?[.! ]*$/i.test(text.trim())
+    ) {
+      fail("Open Review order and use the confirmation button.");
+      return "";
+    }
+    if (!signal) voice.end();
+    let reply = "";
+    let interrupted = false;
+    const seen = new Set<string>();
     type("");
     open("");
     preview(undefined);
     append({ user: text });
-    work(async () => {
+    await work(async () => {
       await stream(
         "chat",
         (x) => {
+          if (signal?.aborted) return;
           if (x.mode) connect(x.mode);
-          if (x.error) fail(x.error);
-          if (x.message) append(x);
+          if (x.error) {
+            interrupted = true;
+            if (!x.message) fail(x.error);
+          }
+          if (x.message && reply !== x.message) {
+            reply = x.message;
+            append(x);
+          }
           if (x.tool) {
             const r = x.result;
             append({
               tool: x.tool,
               ok: r.ok,
-              dishes: r.dishes,
+              dishes: r.dishes?.filter(
+                (d: Data) => !seen.has(d.id) && seen.add(d.id),
+              ),
               restaurants: r.restaurants,
             });
-            if (!r.ok) fail(labels(r.error));
+            if (!r.ok) interrupted = true;
             if (r.cart) set(r.cart);
             if (r.confirmation_id) {
               preview(r);
@@ -450,10 +528,13 @@ function Home() {
           }
         },
         { text, ...extra },
+        signal,
       );
+      if (signal) return;
       await tool("view_cart");
       history((await tool("track_order")).orders);
     });
+    return interrupted ? "" : reply;
   }
   function edit(id: string, n: number) {
     work(async () => {
@@ -518,7 +599,7 @@ function Home() {
           </button>
           <button className="mobile" onClick={() => open("cart")}>
             <ShoppingBag />
-            {cart.items.length}
+            {cart.items.length > 0 ? "₹" + cart.total : "0"}
           </button>
         </nav>
       </header>
@@ -548,7 +629,7 @@ function Home() {
                   ].map((x, i) => (
                     <button
                       key={x}
-                      disabled={busy || voice.listening}
+                      disabled={busy || voice.active || voice.listening}
                       onClick={() => ask(x)}
                     >
                       {i === 1 ? <Flame /> : i === 2 ? <Clock /> : <Utensils />}
@@ -569,7 +650,7 @@ function Home() {
                     {voice.supported && (
                       <button
                         className="audio"
-                        disabled={voice.listening}
+                        disabled={voice.active || voice.listening}
                         aria-label={
                           voice.reading === i
                             ? "Stop playback"
@@ -585,6 +666,9 @@ function Home() {
                   <small className="trace">
                     {x.ok ? <Check /> : <X />}
                     {labels(x.tool)}
+                    {x.dishes?.length
+                      ? " · " + x.dishes.length + " matches"
+                      : ""}
                   </small>
                 )}
                 {x.tool === "search_restaurants" &&
@@ -633,7 +717,7 @@ function Home() {
                         </p>
                         <p>
                           {d.allergens.length
-                            ? "Contains " + d.allergens.join(", ")
+                            ? "Contains " + d.allergens.map(labels).join(", ")
                             : "No listed allergens"}
                         </p>
                         <div className="flex items-center justify-between mt-auto">
@@ -661,21 +745,64 @@ function Home() {
             <div ref={end} />
           </article>
           <footer>
+            {voice.supported && voice.canListen && (
+              <div className={"conversation" + (voice.active ? " active" : "")}>
+                {voice.active ? (
+                  <>
+                    <strong role="status">{voice.phase}</strong>
+                    {voice.phase === "Error" && (
+                      <button disabled={busy} onClick={voice.resume}>
+                        Resume
+                      </button>
+                    )}
+                    <button onClick={voice.end}>End Voice Conversation</button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      disabled={busy || voice.listening || !!input.trim()}
+                      onClick={voice.begin}
+                    >
+                      <Mic size={16} /> Voice Conversation
+                    </button>
+                    <label>
+                      Pause{" "}
+                      <select
+                        aria-label="Speech pause"
+                        value={voice.pause}
+                        onChange={(e) => voice.setPause(Number(e.target.value))}
+                      >
+                        <option value={1000}>1 s</option>
+                        <option value={1500}>1.5 s</option>
+                        <option value={2500}>2.5 s</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!voice.listening) ask(input);
+                if (!voice.active && !voice.listening) ask(input);
               }}
             >
               <input
                 aria-label="Message Genie"
-                readOnly={voice.listening}
+                readOnly={
+                  voice.listening ||
+                  (voice.active &&
+                    !["Error", "Awaiting confirmation"].includes(voice.phase))
+                }
+                onFocus={() => {
+                  if (voice.active && voice.listening) voice.end();
+                }}
                 placeholder="Ask Genie for a dish or edit your cart…"
                 value={input}
                 onChange={(e) => type(e.target.value)}
                 maxLength={500}
               />
-              {voice.canListen && (
+              {voice.canListen && !voice.active && (
                 <button
                   type="button"
                   className="audio"
@@ -689,7 +816,9 @@ function Home() {
                 </button>
               )}
               <button
-                disabled={busy || voice.listening || !input.trim()}
+                disabled={
+                  busy || voice.active || voice.listening || !input.trim()
+                }
                 aria-label="Send"
               >
                 <ArrowUp />
@@ -699,7 +828,7 @@ function Home() {
               {voice.status ||
                 (mode || "Twiggy Genie") + " · Simulated delivery"}
             </p>
-            {voice.supported && (
+            {voice.supported && !voice.active && (
               <label className="auto">
                 <input
                   type="checkbox"

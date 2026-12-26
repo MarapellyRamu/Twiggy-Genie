@@ -73,3 +73,13 @@ See [the 20B results](artifacts/live.json) and [the separate 120B attempts](arti
 ## Production browser follow-up
 
 Vercel deployed 44c1141. The public SDK probe passed. Edge exposed microphone and playback controls, but an immediate click on a suggestion during cart loading was ignored. Waiting for readiness produced six lunch ideas and “Cart dikhao” confirmed an empty cart. The follow-up disables shortcuts during loading and dictation. The rebuilt frontend passed all four focused browser tests. The 51-test result above applies to 44c1141.
+
+## Conversation release from 56b4524
+
+The stable checkpoint is checkpoint/pre-conversation. Work was isolated on release/conversation. All 58 local tests passed in 212.29 seconds including Edge at 390 and 1280 pixels. The overlapping PostgreSQL subset passed 44 tests. Vite and TypeScript built successfully. A read-only Neon check matched all 120 restaurant IDs and cities and 3,000 dish IDs and kitchen links to the archive.
+
+* Voice Conversation accepts finalized information requests, speaks the response and restarts after playback. Recognition, synthesis and interruptions were simulated. Physical device testing is still needed. Explicit cart changes, cancellation and checkout remain outside automatic submission.
+* An initial biryani regression failed. A restaurant name matched the search even when its menu offered only desserts. The revised tests cover actual vegetarian biryani in Hyderabad and separate alternatives in Bengaluru. Both pass. Typo normalization, milder swaps, quantity, cart retention and no automatic placement are covered.
+* Two live GPT-OSS-20B requests with the voice flag, real MCP and local PostgreSQL returned six eligible results each with spice levels 1, 0, 2, 2, 1, 0. They used 808 and 845 tokens. Cart and order history stayed empty. The 40-case reports are unchanged and predate this revision.
+* Reviewed token scoping, authorization, SQL parameter binding, React text rendering, secret handling, catalog injection, single-use confirmation and duplicate requests. The audit reported zero pattern findings. A separate scan of 72 local project logs and bundle files found no configured secret matches. These checks cannot guarantee absence of arbitrary sensitive data.
+* The probe now checks asset contents, HTTP status and MIME types. A regression test rejects a JSON stylesheet served with HTTP 200. Cold-start behavior is tested locally without an ASGI lifespan hook. Free-tier capacity and public uptime require monitoring through 31 January 2027.

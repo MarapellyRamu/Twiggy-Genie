@@ -1,7 +1,8 @@
 """Public readiness probe. Anonymous access, fresh synthetic users, no saved credentials."""
 
 import asyncio, sys
-from urllib.parse import urlsplit
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -11,13 +12,55 @@ REQUIRED = set(
 )
 
 
+class Assets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = {}
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "script" and a.get("src"):
+            self.urls[a["src"]] = "js"
+        if tag == "link" and a.get("href"):
+            rel = a.get("rel", "").split()
+            if "stylesheet" in rel or a.get("as") == "style":
+                self.urls[a["href"]] = "css"
+            elif "modulepreload" in rel or a.get("as") == "script":
+                self.urls[a["href"]] = "js"
+
+
+async def check_assets(c):
+    page = await c.get("/", headers={"Cache-Control": "no-cache"})
+    assert (
+        page.status_code == 200
+        and page.headers.get("content-type", "").split(";")[0] == "text/html"
+    )
+    assert "Twiggy Genie" in page.text
+    assets = Assets()
+    assets.feed(page.text)
+    types = {"css": {"text/css"}, "js": {"text/javascript", "application/javascript"}}
+    assert set(assets.urls.values()) == set(types), "Missing JS or CSS reference"
+    for path, kind in assets.urls.items():
+        url = urljoin(str(page.url), path)
+        assert urlsplit(url)[:2] == urlsplit(str(page.url))[:2]
+        response = await c.get(url)
+        mime = response.headers.get("content-type", "").split(";")[0].lower()
+        assert response.status_code == 200 and mime in types[kind], (
+            f"{kind} returned {response.status_code} {mime}"
+        )
+        assert response.content.strip() and not response.content.lstrip().startswith(
+            (b"<", b'{"detail"')
+        )
+        print(urlsplit(url).path, response.status_code, mime)
+
+
 async def probe(base):
     parsed = urlsplit(base)
     if parsed.scheme != "https" and parsed.hostname not in ("127.0.0.1", "localhost"):
         raise ValueError("HTTPS required")
     async with httpx.AsyncClient(base_url=base, timeout=40, trust_env=False) as c:
         assert (await c.get("/health")).json()["ok"]
-        assert "Twiggy Genie" in (await c.get("/")).text
+        await check_assets(c)
         assert (await c.post("/mcp")).status_code == 401
         body = dict(diet="veg", allergens=["peanuts"], city="Hyderabad", budget=500)
         a, b = [

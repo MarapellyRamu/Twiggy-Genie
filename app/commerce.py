@@ -183,6 +183,16 @@ def search(
     rows = list(s.scalars(select(Dish).where(Dish.restaurant_id.in_(rs))))
     requested_id = re.search(r"\bd\d{4}\b", phrase)
     named_dish = ""
+    # Restaurant names such as Biryani Express may describe a completely
+    # different menu. Retain broad discovery for direct MCP kitchen queries.
+    food_query = bool(
+        match_text
+        and re.fullmatch(
+            r"(?:(?:chicken|paneer|egg|mutton|veg dum) )?(?:biryani|dosa|rice|idli|vada|curry|paneer|chicken|paratha|chaat|noodles|roll|puri|samosa)",
+            query.strip(),
+            re.IGNORECASE,
+        )
+    )
     if match_text:
         names = {words(row.info["name"]) for row in rows}
         matches = [n for n in names if f" {n} " in phrase]
@@ -202,7 +212,11 @@ def search(
             not named_dish
             and not requested_id
             and query.lower()
-            not in (d["name"] + " " + r["name"] + " " + r["cuisine"]).lower()
+            not in (
+                d["name"]
+                if food_query
+                else d["name"] + " " + r["name"] + " " + r["cuisine"]
+            ).lower()
         ):
             continue
         if not (

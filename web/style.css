@@ -352,6 +352,80 @@ footer p {
   margin-top: 8px;
   font-size: 12px;
 }
+.conversation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.conversation button,
+footer p button {
+  color: var(--green);
+  background: #e6f1e9;
+  padding: 8px 12px;
+  min-height: 38px;
+}
+.conversation label,
+.conversation select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  margin: 0;
+  padding: 4px;
+}
+.conversation.active {
+  background: #e6f1e9;
+  border-radius: 16px;
+  padding: 6px;
+}
+.conversation.active button:last-child {
+  color: white;
+  background: var(--green);
+}
+.conversation strong::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: #bd4719;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+footer p button {
+  display: inline-flex;
+  margin-left: 6px;
+}
+button:focus-visible {
+  outline: 3px solid #bc4a21;
+  outline-offset: 2px;
+}
+.mine,
+.reply,
+.dish {
+  overflow-wrap: anywhere;
+}
+.reply .audio {
+  margin-left: auto;
+}
+.talk article {
+  min-height: 0;
+}
+@media (max-height: 700px) {
+  .talk .hello {
+    padding-top: 4px;
+    gap: 8px;
+  }
+  .talk .star {
+    display: none;
+  }
+  .talk .suggest {
+    margin-top: 0;
+  }
+}
 .mine {
   background: var(--green);
   color: white;

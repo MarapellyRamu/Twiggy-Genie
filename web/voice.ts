@@ -31,7 +31,46 @@ const browser = window as Window & {
 const Recognizer = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
 const synth = window.speechSynthesis;
 
-export function useVoice(edit: (draft: string) => void) {
+type Phase =
+  | "Idle"
+  | "Listening"
+  | "Processing speech"
+  | "Thinking"
+  | "Speaking"
+  | "Awaiting confirmation"
+  | "Error";
+type Submit = (words: string, signal: AbortSignal) => Promise<string>;
+
+// Only positive information requests may leave the draft automatically.
+function eligible(words: string) {
+  const text = words
+    .toLowerCase()
+    .replace(/[.!?]+$/, "")
+    .trim();
+  if (
+    /\b(?:yes|yeah|ok|okay|confirm|approve|accept|buy|order|checkout|pay|cancel|place|remove|add|delete|replace|swap|make|submit|send|put|haan|han|kar|karo|mat|password|token|address|secret|bearer)\b|@/i.test(
+      text,
+    )
+  )
+    return false;
+  return (
+    /^(?:cart dikhao|(?:breakfast|lunch|evening snack|dinner) ideas)$/.test(
+      text,
+    ) ||
+    /^(?:please )?(?:find|show|recommend|suggest|search|list|view|what(?:'s| is)|mujhe)\s+(?!me$|for$|the$).{2,}$/.test(
+      text,
+    )
+  );
+}
+
+export function useVoice(edit: (draft: string) => void, submit: Submit) {
+  const send = useRef(submit);
+  send.current = submit;
+  const conversation = useRef<AbortController | null>(null);
+  const [phase, setPhase] = useState<Phase>("Idle");
+  const [pause, setPause] = useState(1500);
+  const watchdog = useRef<number | undefined>(undefined);
+  const playbackTimer = useRef<number | undefined>(undefined);
   const mic = useRef<Recognition | null>(null);
   const audio = useRef<SpeechSynthesisUtterance | null>(null);
   const [status, setStatus] = useState<ReactNode>("");
@@ -42,6 +81,7 @@ export function useVoice(edit: (draft: string) => void) {
   const supported = !!synth && !!window.SpeechSynthesisUtterance;
 
   function stop() {
+    window.clearTimeout(playbackTimer.current);
     if (audio.current) {
       audio.current = null;
       synth.cancel();
@@ -52,16 +92,47 @@ export function useVoice(edit: (draft: string) => void) {
     const session = mic.current;
     mic.current = null;
     window.clearTimeout(timer.current);
+    window.clearTimeout(watchdog.current);
     session?.abort();
     setStatus(message);
+    setPhase(message && message !== "Dictation cancelled." ? "Error" : "Idle");
   }
-  useEffect(
-    () => () => {
-      cancel();
-      stop();
-    },
-    [],
-  );
+  function end() {
+    conversation.current?.abort();
+    conversation.current = null;
+    cancel();
+    stop();
+  }
+  useEffect(() => {
+    window.addEventListener("pagehide", end);
+    return () => {
+      window.removeEventListener("pagehide", end);
+      end();
+    };
+  }, []);
+
+  function begin() {
+    if (!Recognizer || !supported || mic.current || conversation.current)
+      return;
+    conversation.current = new AbortController();
+    listen("");
+  }
+
+  async function answer(text: string, run: AbortController) {
+    setPhase("Thinking");
+    setStatus("Checking with Genie…");
+    try {
+      const reply = await send.current(text, run.signal);
+      if (run.signal.aborted) return;
+      if (!reply) return cancel("Voice paused. Check the chat or try again.");
+      setPhase("Speaking");
+      setStatus("Playing Genie's reply");
+      speak(reply, -2, run);
+    } catch {
+      if (!run.signal.aborted)
+        cancel("Unable to finish that request. Try again.");
+    }
+  }
 
   function listen(draft: string) {
     if (!Recognizer) return;
@@ -70,6 +141,7 @@ export function useVoice(edit: (draft: string) => void) {
       return cancel("Dictation cancelled.");
     }
     stop();
+    const run = conversation.current;
     try {
       const session = new Recognizer();
       mic.current = session;
@@ -80,10 +152,31 @@ export function useVoice(edit: (draft: string) => void) {
       let stopping = false;
       let words = "";
       let silence = false;
-      function finish() {
+      let finalOnly = false;
+      let spokeAgain = false;
+      function finish(flushed = true) {
         if (mic.current !== session) return;
         window.clearTimeout(timer.current);
+        window.clearTimeout(watchdog.current);
         mic.current = null;
+        if (run) {
+          if (!flushed || !words || !finalOnly || spokeAgain)
+            return cancel(
+              words
+                ? "Incomplete speech. Review or try again."
+                : "No speech heard. Tap Resume to try again.",
+            );
+          if (!eligible(words)) {
+            setPhase("Awaiting confirmation");
+            setStatus(
+              "Nothing sent. Edit your draft or use the cart controls for approval.",
+            );
+            return;
+          }
+          void answer(words, run);
+          return;
+        }
+        setPhase("Idle");
         setStatus(
           words
             ? "Review your text before sending."
@@ -95,28 +188,45 @@ export function useVoice(edit: (draft: string) => void) {
       function finalize() {
         if (mic.current !== session || stopping) return;
         stopping = true;
+        setPhase("Processing speech");
         window.clearTimeout(timer.current);
         setStatus("Finishing recording…");
         // stop() flushes pending words. Keep accepting results until onend.
         timer.current = window.setTimeout(() => {
-          finish();
+          finish(false);
           session.abort();
         }, 4000);
         try {
           session.stop();
         } catch {
-          finish();
+          finish(false);
           session.abort();
         }
       }
       function listening(label: string, idle: boolean) {
         if (mic.current !== session || stopping) return;
+        setPhase(
+          label.startsWith("Listening") ? "Listening" : "Processing speech",
+        );
         window.clearTimeout(timer.current);
         if (idle)
-          timer.current = window.setTimeout(() => {
-            silence = true;
-            finalize();
-          }, 10000);
+          timer.current = window.setTimeout(
+            () => {
+              silence = true;
+              finalize();
+            },
+            run && words
+              ? /^(?:please )?(?:find|show|recommend|suggest|search|view)(?: me| for| the)?[.!? ]*$/i.test(
+                  words,
+                )
+                ? 6000
+                : pause
+              : 10000,
+          );
+        if (run) {
+          setStatus("Searches send automatically. Tap the draft to edit.");
+          return;
+        }
         setStatus(
           createElement(
             "span",
@@ -131,7 +241,10 @@ export function useVoice(edit: (draft: string) => void) {
           ),
         );
       }
-      session.onspeechstart = () => listening("Listening…", false);
+      session.onspeechstart = () => {
+        spokeAgain = true;
+        listening("Listening…", false);
+      };
       session.onspeechend = () => {
         listening("Processing speech…", true);
       };
@@ -140,6 +253,9 @@ export function useVoice(edit: (draft: string) => void) {
         // The browser supplies the full session list: stable final segments
         // followed by a replaceable interim tail. Never append a replay twice.
         const segments = Array.from(event.results);
+        finalOnly =
+          segments.length > 0 && segments.every((r) => r.isFinal === true);
+        spokeAgain = false;
         const transcript = segments
           .map((r) => r[0]?.transcript.trim())
           .filter(Boolean)
@@ -153,7 +269,7 @@ export function useVoice(edit: (draft: string) => void) {
         }
         words = transcript;
         edit(next);
-        listening("Listening…", segments.at(-1)?.isFinal !== false);
+        listening("Listening…", !!run || segments.at(-1)?.isFinal !== false);
       };
       session.onerror = ({ error }) => {
         if (mic.current !== session) return;
@@ -170,23 +286,27 @@ export function useVoice(edit: (draft: string) => void) {
                 "Speech recognition failed. Type or try again.",
         );
       };
-      session.onend = finish;
+      session.onend = () => finish();
       listening("Listening…", true);
+      watchdog.current = window.setTimeout(() => {
+        if (mic.current === session)
+          cancel("Recording timed out. Review your draft.");
+      }, 45000);
       session.start();
     } catch {
       cancel("Could not start the microphone. Type instead.");
     }
   }
 
-  function speak(message: string, index: number) {
+  function speak(message: string, index: number, run?: AbortController) {
     stop();
-    if (!supported || index === reading || mic.current) return;
+    if (!supported || (!run && index === reading) || mic.current) return;
     // Only server-authored chat replies. Never pass a profile, transcript,
     // order snapshot, restaurant data or a tool response to the speech API.
     if (
       /@|https?:|bearer|token|password|secret|api.key|[\w-]{30,}/i.test(message)
     ) {
-      setStatus("This reply is available as text only.");
+      cancel("This reply is available as text only.");
       return;
     }
     const utterance = new SpeechSynthesisUtterance(message);
@@ -194,17 +314,51 @@ export function useVoice(edit: (draft: string) => void) {
     audio.current = utterance;
     setReading(index);
     utterance.onend = () => {
-      if (audio.current === utterance) stop();
+      if (audio.current !== utterance) return;
+      stop();
+      if (run && !run.signal.aborted) {
+        timer.current = window.setTimeout(() => {
+          if (!run.signal.aborted) listen("");
+        }, 350);
+      }
     };
     utterance.onerror = () => {
       if (audio.current === utterance) {
         stop();
-        setStatus("Playback unavailable. Read the reply above.");
+        cancel("Playback unavailable. Read the reply above.");
       }
     };
-    synth.speak(utterance);
+    playbackTimer.current = window.setTimeout(() => {
+      if (audio.current === utterance) {
+        stop();
+        cancel("Playback timed out. Read the reply above.");
+      }
+    }, 30000);
+    try {
+      synth.speak(utterance);
+    } catch {
+      stop();
+      cancel("Playback unavailable.");
+    }
   }
   return {
+    phase,
+    pause,
+    setPause,
+    begin,
+    end,
+    active: !!conversation.current,
+    resume: () => {
+      if (
+        conversation.current &&
+        !mic.current &&
+        !audio.current &&
+        phase === "Error"
+      ) {
+        edit("");
+        listen("");
+      }
+    },
     listen,
     cancel,
     listening: !!mic.current,

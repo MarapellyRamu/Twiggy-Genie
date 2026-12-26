@@ -56,3 +56,11 @@ The two targeted live spice checks both returned six dishes rated 0–2. The ear
 **How would you defend the score?** evaluate.py uses a fresh evaluation identity per intent and independently reads cart and history. It compares IDs with the archive, recalculates totals and checks expected behaviors. Violations count distinct issue categories per case. The success rate counts cases with neither violations nor failures. It averages tool counts and elapsed time, sums provider-reported tokens and estimates cost. Repeated prompts, unavailable dishes, ambiguous refusals and incomplete semantic checks limit the interpretation. Case 5 cannot exceed ₹2,000 with the saved ₹400 cap. Keep the cap and report the failure.
 
 **What would you improve?** Validate performance and recommendation quality on the deployed provider, add retention for anonymous data, improve ambiguous substitutions, and test multi-instance load and cold starts.
+
+## Hands-free release walkthrough
+
+Choose Voice Conversation with an empty draft and say “Find vegetarian biryani”. In Hyderabad the catalog has Veg Dum Biryani. In Bengaluru a restaurant name containing Biryani previously produced dessert matches. The fix separates vegetarian filtering from the food name and offers alternatives explicitly when needed.
+
+Explain Listening, Processing speech, Thinking and Speaking. Recognition pauses before playback and restarts once after playback. A failed restart enters Error with a Resume button. “Confirm order” enters Awaiting confirmation without a request. End the session, review the cart and use the confirmation button. An expired, reused, cross-user or stale review fails in code even if the model claims success.
+
+Group coordination and weather lookup would add shared ownership or external-service failure modes. They were omitted to protect the existing ordering path and zero-cost deployment. Demonstrate the probe's asset MIME check and describe the free-tier limits. The historical 20B estimate is about $0.005742 for 40 cases at uncached list prices. The current release has targeted checks only.

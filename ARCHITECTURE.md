@@ -87,8 +87,22 @@ All API bodies are capped at 128 KiB including streamed requests. Same-origin br
 
 ## Voice, language and recommendations
 
-The React voice hook owns one recognizer session and one utterance. Cancellation drops late callbacks. Recognition writes an editable draft only. The browser handles microphone access and may use remote recognition or synthesis. Speech output takes application-authored messages, excluding the draft, profile, tool payloads, address and order snapshots. Neither speech API is required for text chat.
+The React voice hook owns one recognizer session and one utterance. Cancellation drops late callbacks. Ordinary dictation writes an editable draft and requires Send. The browser handles microphone access and may use remote recognition or synthesis. Speech output takes application-authored messages, excluding the draft, profile, tool payloads, address and order snapshots. Neither speech API is required for text chat.
 
 The server keeps the original text for explicit confirmation and uses a normalized copy for selected Roman Hindi phrases. The existing preview, expiry, replay and second-approval checks stay on the server. Search enforces the requested spice ceiling even on broader alternatives. A milder swap also filters menu candidates.
 
 The device clock selects a meal shortcut. Its exact label triggers view_cart and search_restaurants, with the remaining budget and any existing restaurant restriction. Genie matches dish-name keywords among up to 100 eligible candidates and returns at most six. Stable sorting promotes matching IDs from the authenticated owner's 20 latest non-cancelled snapshots. No extra profile, LLM request or external service is needed. A valid choice can be absent from the first 100 results. The chat banner reads the latest order from the existing authenticated /api/events stream and can lag until the next update.
+
+### Hands-free state machine
+
+Idle → Listening → Processing speech → Thinking → Speaking → Listening. The opt-in conversation owns an abort controller. A session identity check discards late events. Each result reconstructs the cumulative transcript with a single replaceable interim tail. Silence calls stop to flush pending results. An unfinished lead-in gets more time. A four-second flush timeout, a 45-second recognition limit and a 30-second playback watchdog bound stalled operations.
+
+Only a nonempty, fully final, eligible information request can enter Thinking. The session detaches before submission. The UI holds a synchronous request lock and aborts the conversation stream on End. A completed utterance releases the speaker before a short delay and a single restart. Error requires explicit Resume. Awaiting confirmation holds a draft without sending. End returns to Idle and clears timers, playback and recognition. The same cleanup runs on navigation.
+
+The voice flag limits Genie to search, menus, cart reads and tracking. The tool dispatcher checks this separately from the client classifier. Removing the flag cannot bypass normal server ownership, diet, allergen, budget, expiry, snapshot or replay checks. The web app requires the approval control. Explicit non-browser API clients retain the existing confirmation contract. Actual authorization for MCP remains the caller's responsibility when presenting a confirmation to the user.
+
+### Result quality and deployment checks
+
+A dietary qualifier narrows eligible dishes. Generic dish searches use food names, avoiding false matches from restaurant branding. Exact dish IDs and kitchen names still resolve before ranking. A cheaper or different fallback requires selection. The client suppresses repeated dish IDs within a turn. The tracking feed reconnects with a bounded failure count and compares order IDs and statuses before updating.
+
+The public readiness probe parses HTML and verifies same-origin JS and CSS resources before requesting tokens. A JSON fallback for a stylesheet fails the probe even if HTTP status is 200. Browser smoke checks complement MIME checks because a valid content type alone cannot prove execution.

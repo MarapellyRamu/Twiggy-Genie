@@ -120,3 +120,83 @@ def test_voice(server, user, call, width):
             assert call(h, "place_order", confirmation_id=key)["ok"]
             expect(page.locator(".tracking")).to_contain_text("placed", timeout=18000)
         browser.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_conversation(server, user, call, width):
+    h = user(diet="veg", budget=500)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL", "msedge"))
+        page = browser.new_page(viewport={"width": width, "height": 800})
+        page.set_default_timeout(10000)
+        posts = []
+        page.on(
+            "request",
+            lambda req: (
+                posts.append(req.post_data_json)
+                if req.url.endswith("/api/chat")
+                else None
+            ),
+        )
+        page.goto(str(server.base_url))
+        page.evaluate("v=>sessionStorage.token=v", h["Authorization"][7:])
+        page.add_init_script("""
+            window.starts=0;
+            window.SpeechRecognition=class{
+              start(){window.rec=this;starts++}
+              abort(){this.aborted=true}
+              stop(){this.onend();this.onend()}
+              result(...words){this.onresult({results:words.map(t=>Object.assign([{transcript:t}],{isFinal:true}))})}
+            };
+            speechSynthesis.speak=u=>window.audioReply=u;
+            speechSynthesis.cancel=()=>{};
+        """)
+        page.reload()
+        start = page.get_by_role("button", name="Voice Conversation", exact=True)
+        end = page.get_by_role("button", name="End Voice Conversation")
+        field = page.get_by_label("Message Genie")
+        page.get_by_label("Speech pause").select_option("1000")
+        start.click()
+        page.evaluate(
+            "rec.result('Find');rec.onspeechend();rec.result('Find','vegetarian biryani')"
+        )
+        expect(field).to_have_value("Find vegetarian biryani")
+        page.wait_for_function("window.audioReply!==undefined")
+        assert posts == [{"text": "Find vegetarian biryani", "voice": True}]
+        assert page.evaluate("starts===1 && !!audioReply.text")
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
+        page.evaluate("audioReply.onend();audioReply.onend()")
+        page.wait_for_function("starts===2")
+        page.evaluate("rec.result('Confirm order');rec.onend()")
+        expect(page.get_by_text("Awaiting confirmation", exact=True)).to_be_visible()
+        assert len(posts) == 1
+        end.click()
+        field.fill("")
+        start.click()
+        page.evaluate(
+            "rec.onresult({results:[Object.assign([{transcript:'Find dosa'}],{isFinal:false})]});rec.onend()"
+        )
+        page.get_by_role("button", name="Resume").click()
+        page.evaluate("rec.onerror({error:'not-allowed'})")
+        expect(
+            page.get_by_text("Microphone permission denied", exact=False)
+        ).to_be_visible()
+        page.get_by_role("button", name="Resume").click()
+        page.evaluate("rec.result('Find dosa');rec.onspeechend()")
+        end.click()
+        page.evaluate("rec.onend();audioReply.onend()")
+        expect(field).to_be_editable()
+        assert len(posts) == 1 and not call(h, "track_order")["orders"]
+        assert not call(h, "view_cart")["cart"]["items"]
+        field.fill("")
+        start.click()
+        page.evaluate("window.audioReply=null;rec.result('View cart');rec.onend()")
+        page.wait_for_function("!!window.audioReply")
+        end.click()
+        page.evaluate("audioReply.onend()")
+        expect(start).to_be_visible()
+        page.evaluate("window.before=starts")
+        page.wait_for_timeout(500)
+        assert page.evaluate("starts===before")
+        assert len(posts) == 2
+        browser.close()
