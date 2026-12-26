@@ -1,10 +1,17 @@
 import json
+import time
 
 from app import agent
 
 
 def send(server, h, text, **kw):
     r = server.post("/api/chat", headers=h, json=dict(text=text, **kw))
+    # Browser and API cases share a loopback IP and a one-minute quota.
+    # Retry only a request rejected by the gate before it reached the agent.
+    if r.status_code == 429 and r.json() == {"error": "slow_down"}:
+        time.sleep(61)
+        r = server.post("/api/chat", headers=h, json=dict(text=text, **kw))
+    r.raise_for_status()
     events = [json.loads(x[6:]) for x in r.text.splitlines() if x.startswith("data: ")]
     assert events and not any(x.get("error") for x in events), events
     return events
@@ -95,6 +102,7 @@ def test_provider_failure(server, user, monkeypatch, call):
     monkeypatch.setattr(agent, "completion", offline)
     r = server.post("/api/chat", headers=h, json={"text": "buy dinner"})
     assert "interrupted" in r.text and "private detail" not in r.text
+    assert "interrupted" in json.loads(r.text.strip().splitlines()[-1][6:])["message"]
     assert not call(h, "track_order")["orders"]
 
 

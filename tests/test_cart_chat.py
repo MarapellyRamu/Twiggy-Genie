@@ -1,3 +1,4 @@
+import asyncio
 import json
 import pytest
 from app import agent
@@ -108,3 +109,90 @@ def test_unverified_write_never_shows_success(server, user, call, monkeypatch):
     events = send(server, h, "Find and add the best eligible dish")
     added = next(e["result"] for e in events if e.get("tool") == "add_to_cart")
     assert not added["ok"] and not saved(call, h)["items"]
+
+
+@pytest.mark.parametrize("temporary", [False, True])
+def test_reject_chicken_before_cart_mutation(
+    server, user, call, monkeypatch, temporary
+):
+    h = user(diet="nonveg" if temporary else "veg", allergens=["peanuts"], budget=700)
+    if temporary:
+        assert call(h, "set_constraints", diet="veg")["ok"]
+    assert call(h, "add_to_cart", dish_id="D0006")["ok"]
+    before = saved(call, h)
+    planner(monkeypatch, "view_cart")
+    events = send(server, h, "Add chicken biryani under Rs 300")
+    assert {e["tool"] for e in events if "tool" in e} == {"search_restaurants"}
+    dishes = [d for e in events for d in e.get("result", {}).get("dishes") or []]
+    assert dishes and all(
+        d["veg_type"] == "veg" and "peanut" not in d["allergens"] and d["price"] <= 300
+        for d in dishes
+    )
+    reply = events[-1]["message"].lower()
+    assert "chicken" in reply and "vegetarian" in reply and "alternative" in reply
+    assert saved(call, h) == before and not call(h, "track_order")["orders"]
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "but do not order it",
+        "but don't place the order",
+        "without checking out",
+        "without placing an order",
+        "but no checkout",
+    ],
+)
+def test_checkout_negation_scope(suffix):
+    assert agent.cart_intent("add medu vada, " + suffix) == "add"
+    assert agent.NO_CHECKOUT.search(suffix)
+    assert agent.cart_intent("don't order or add medu vada") == "browse"
+
+
+@pytest.mark.parametrize("suffix", ["but do not order it", "without checking out"])
+def test_add_without_checkout(server, user, call, monkeypatch, suffix):
+    h = user(diet="veg", budget=500)
+    if suffix != "without checking out":
+        planner(monkeypatch, "preview_order")
+    events = send(
+        server, h, "Add one Medu Vada from Chaat Hub 1 at Rs 343 to my cart, " + suffix
+    )
+    assert not any(x.get("tool") in {"preview_order", "place_order"} for x in events)
+    assert "Added" in events[-1]["message"]
+    assert [(x["id"], x["quantity"]) for x in saved(call, h)["items"]] == [("D0006", 1)]
+    assert "Preview" in send(server, h, "Confirm order")[-1]["message"]
+    assert not call(h, "track_order")["orders"]
+
+
+def test_negative_add_and_failed_constraints_reply(server, user, call, monkeypatch):
+    h = user(diet="veg")
+    planner(monkeypatch, "add_to_cart", dish_id="D0006")
+    assert send(server, h, "Show Medu Vada, don't add or order it")[-1]["message"]
+    assert not saved(call, h)["items"]
+    events = send(server, h, "Order under Rs 0")
+    assert events[-2]["result"]["ok"] is False
+    assert events[-1]["message"]
+
+
+def test_empty_planner_and_trace_only_reply(server, user, monkeypatch):
+    h = user()
+
+    async def empty(messages, specs):
+        return {"choices": [{"message": {}}]}
+
+    monkeypatch.setenv("GROQ_API_KEY", "mock")
+    monkeypatch.setattr(agent, "completion", empty)
+    assert send(server, h, "Help me choose")[-1]["clarify"]
+
+    async def incomplete(turn, token):
+        yield agent.event(tool="view_cart", result={"ok": True})
+
+    monkeypatch.setattr(agent, "drive", incomplete)
+
+    async def read():
+        return [
+            json.loads(chunk[6:])
+            async for chunk in agent.respond(agent.Turn(text="Help me choose"), "mock")
+        ]
+
+    assert asyncio.run(read())[-1]["message"]
