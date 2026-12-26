@@ -1,19 +1,19 @@
 # Twiggy Genie readiness · 26 December 2026
 
-**Neon and Groq verified. Public release pending. No push, Vercel deployment or competition submission.**
+**[Deployed on Vercel](https://twiggy-genie-blond-gamma.vercel.app)** · GitHub main · Neon PostgreSQL · Groq. Competition submission remains with the participant.
 
 ## Requirements traceability
 
-| Requirement | Implementation | Verification | Remaining |
+| Requirement | Implementation | Verification | Production status or remaining work |
 |---|---|---|---|
-| M1 accounts, profiles, isolation | app/db.py, app/main.py, migrations | test_token, test_auth, test_confirm, test_browser on both layouts | Verify production |
-| M2 catalog, cart, lifecycle | app/seed.py, app/commerce.py | test_guards, test_filter_and_reseed, test_swap_and_rollback, test_high | Production ETA and persistence smoke check |
-| M3 MCP and public token contract | app/tools.py, app/main.py, probe.py | test_protocol runs all eight tools with two concurrent SDK clients. test_cold_start_and_input bypasses ASGI lifespan. Official client probe also passed against the Neon-backed local preview | Public Vercel URL and independent external check |
-| M4 Genie | app/agent.py, web/main.tsx | test_turns, test_model, test_provider_failure, test_retry, test_double_consent. Live Groq and Neon conversation verified search, budget, quantity, milder replacement and preview | Public streaming, production load and provider limits |
-| M5 deterministic safeguards | app/commerce.py, app/db.py, Gate, SAFE | test_confirm, test_constraints, test_guards, test_genie_review_is_distinct, test_high, test_model | Production configuration and load checks |
+| M1 accounts, profiles, isolation | app/db.py, app/main.py, migrations | test_token, test_auth, test_confirm, test_browser on both layouts | Production signup and login checked |
+| M2 catalog, cart, lifecycle | app/seed.py, app/commerce.py | test_guards, test_filter_and_reseed, test_swap_and_rollback, test_high | Production cart persistence checked |
+| M3 MCP and public token contract | app/tools.py, app/main.py, probe.py | test_protocol runs all eight tools with two concurrent SDK clients. test_cold_start_and_input bypasses ASGI lifespan. Official client probe also passed against the Neon-backed local preview | Public SDK probe passed |
+| M4 Genie | app/agent.py, web/main.tsx | test_turns, test_model, test_provider_failure, test_retry, test_double_consent. Live Groq and Neon conversation verified search, budget, quantity, milder replacement and preview | Load testing and provider quotas |
+| M5 deterministic safeguards | app/commerce.py, app/db.py, Gate, SAFE | test_confirm, test_constraints, test_guards, test_genie_review_is_distinct, test_high, test_model | Multi-instance load checks |
 | M6 evaluation | evaluate.py, tests/baseline.py, artifacts | 40 live cases and separate basic regression. See README for exact runs | Review unavailable cases and deployment performance |
 | UI and streaming | web/main.tsx, web/style.css, app/main.py | test_browser at 1280 and 390 pixels, signup, profile edit, logout/login, menu, remove/add, quantity, double approval, timeline, cancellation | Public fresh browser, SSE timing and cold starts |
-| Hosting | vercel.json, .python-version, .vercelignore, requirements.txt | Vercel schema and frontend public build passed. Neon migrations and ingestion verified | Authorized Vercel setup, deploy, monitor until 31 January 2027 |
+| Hosting | vercel.json, .python-version, .vercelignore, requirements.txt | Vercel deployment and web/dist build passed. Neon migrations and ingestion verified | Monitor until 31 January 2027 |
 | Walkthrough | README.md, ARCHITECTURE.md, AI_USAGE.md, INTERVIEW_PREP.md | Demo and questions reflect code, offline and live evidence | Participant rehearsal and live screenshots |
 
 ## Evidence
@@ -26,11 +26,11 @@
 * The official 40-case basic regression went from 30 to 34 to 35 passes. Cases 5, 15, 20, 29 and 34 remain strict misses. The application does not relax a saved cap or silently substitute another item. The first live pass scored 25/40. The second full Groq pass scored 34/40 with no detected constraint violations. Case 6 later passed a separate live check. See README and artifacts for evidence and timings.
 * Docker Compose configuration validated. Docker daemon offline. No container execution verified. Vercel is the sole intended public host.
 * Anonymous public metadata confirmed [MarapellyRamu/Twiggy-Genie](https://github.com/MarapellyRamu/Twiggy-Genie), owner MarapellyRamu, public, main. Git origin matches. Local audit of the index, reachable history and frontend bundles found no pattern or configured secret matches. This is a heuristic scan of reachable local Git objects and index, not a guarantee about arbitrary strings or remote-only history.
-* Only project-specific Neon and Groq credentials were used for those services. No friend's credentials or connected services are required. The public application URL and both production endpoints are unavailable pending authorization.
+* Only project-specific Neon and Groq credentials were used for those services. No friend's credentials or connected services are required. The public endpoints use the Vercel origin above.
 
 ## Release gate
 
-Only use participant-owned accounts and free capacity. Enter secrets privately as described in README. Neon provisioning and live model evaluation are complete. Verify the participant's GitHub and Vercel identities before using their accounts. Push main normally as MarapellyRamu. Deploy through the participant's Vercel account. Verify public HTML, /health, /api/eval/token and /mcp with probe.py and a fresh browser. Update evidence with the actual URL and metrics. Keep the project accessible through the required date.
+Keep the public project accessible through the competition period. Check /health and run probe.py before a demo. Check Groq capacity before relying on model-driven turns.
 
 ## Competition description (under 600 characters)
 
@@ -38,8 +38,20 @@ Twiggy Genie lets people find food in six cities, edit a cart and confirm simula
 
 ## 26 December · cart and routing regression
 
-Production at https://twiggy-genie-blond-gamma.vercel.app served HTML, JS and CSS after the routing update. The FastAPI frontend and Vite build both use web/dist. The earlier release gate above describes the pre-deployment checkpoint.
+Production at https://twiggy-genie-blond-gamma.vercel.app served HTML, JS and CSS after the routing update. The FastAPI frontend and Vite build both use web/dist.
 
 Reproduced a persisted ₹343 item being cleared by a ₹100 search. Search-only filters now avoid set_constraints. Explicit additions take precedence over a find prefix. Named dishes, kitchens and exact prices are resolved before ranking. Chat verifies the post-write cart via a separate MCP read before emitting a successful add trace. Checkout still requires its own confirmation.
 
 Local verification passed the production frontend build, 34 tests including fresh desktop/mobile browser contexts, and 32 overlapping backend/security tests on PostgreSQL. See tests/test_cart_chat.py for the new cases.
+
+## 26 December · final production checks
+
+On 26 December 2026, the [public app](https://twiggy-genie-blond-gamma.vercel.app) passed both chat checks on release c89627d. A Bengaluru vegetarian profile with a ₹500 budget and peanut exclusion added one Medu Vada from Chaat Hub 1 at ₹343 with checkout prohibited. A separate cart read confirmed D0006 and order history stayed empty. Asking for chicken biryani under ₹300 then produced a dietary refusal and six compatible alternatives. The original cart stayed intact. After a separate preview and explicit confirmation, cancellation persisted as CANCELLED. A duplicate cancellation returned cannot_cancel.
+
+The frontend build and 45 tests passed, including desktop and mobile browser checks. A second run against PostgreSQL passed 43 overlapping tests without the browser cases. The test client waits for the rate window only after an explicit slow_down rejection. Production limits are unchanged. The release scan reported zero pattern findings. The public SDK probe verified token isolation, the bearer gate, required tool schemas and filtered search.
+
+**Latest complete live run · 35/40 (87.5%)**. Groq openai/gpt-oss-20b returned usage for all 40 cases. The grader detected zero constraint violations and no premature orders. Cases 5, 15, 20, 29 and 34 missed strict expectations. The run used the official intents, real MCP calls and a freshly seeded local PostgreSQL database with a 5.5-second pause between cases. To repeat it, start the local server with GROQ_MODEL=openai/gpt-oss-20b and run the live harness with --pause 5.5. The 20B report omits the harness's 120B price estimates.
+
+**Production model availability**. The separate openai/gpt-oss-120b rerun passed 21 of 40 attempts. Cases 1–24 received model output. Groq returned HTTP 429 for cases 25–40 after the daily request limit was reached. Those cases count as failures. Production still uses 120B. Check quota before a live demo. The two new chat checks use deterministic catalog logic and do not demonstrate provider availability.
+
+See [the 20B results](artifacts/live.json) and [the separate 120B attempts](artifacts/live-quota.json). The complete 20B run recorded 31,292 tokens and averaged 1.266 seconds per case including state reads.

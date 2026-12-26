@@ -1,0 +1,1150 @@
+{
+  "summary": {
+    "mode": "live",
+    "count": 40,
+    "success_rate": 0.85,
+    "constraint_violations": 0,
+    "mean_tools": 3.175,
+    "mean_seconds": 1.80685,
+    "tokens": 33149,
+    "estimated_usd": 0.01217417
+  },
+  "cases": [
+    {
+      "id": 1,
+      "cart_lines": [
+        [
+          "D2114",
+          1
+        ]
+      ],
+      "cart_total": 272,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2114",
+        "D1815",
+        "D2421",
+        "D2707",
+        "D0604",
+        "D0618"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.726,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 761,
+      "output_tokens": 120,
+      "estimated_usd": 0.00033633000000000003
+    },
+    {
+      "id": 2,
+      "cart_lines": [
+        [
+          "D2134",
+          1
+        ]
+      ],
+      "cart_total": 483,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2134",
+        "D2137",
+        "D1547",
+        "D2728",
+        "D1535",
+        "D2449"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.501,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 728,
+      "output_tokens": 85,
+      "estimated_usd": 0.00030059000000000005
+    },
+    {
+      "id": 3,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2238",
+        "D0291",
+        "D0744",
+        "D0430",
+        "D0740",
+        "D1338"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.891,
+      "tools": [
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 720,
+      "output_tokens": 49,
+      "estimated_usd": 0.00027239000000000007
+    },
+    {
+      "id": 4,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.357,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 711,
+      "output_tokens": 27,
+      "estimated_usd": 0.0002538
+    },
+    {
+      "id": 5,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "unavailable",
+      "errors": [],
+      "suggestions": [],
+      "passed": false,
+      "violations": [],
+      "failures": [
+        "high_value_review"
+      ],
+      "latency_s": 1.412,
+      "tools": [
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 720,
+      "output_tokens": 89,
+      "estimated_usd": 0.00030079
+    },
+    {
+      "id": 6,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": false,
+      "violations": [],
+      "failures": [
+        "no_food"
+      ],
+      "latency_s": 1.164,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 729,
+      "output_tokens": 74,
+      "estimated_usd": 0.00029311
+    },
+    {
+      "id": 7,
+      "cart_lines": [
+        [
+          "D2106",
+          1
+        ]
+      ],
+      "cart_total": 341,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2106",
+        "D1066",
+        "D1060",
+        "D0011",
+        "D2118",
+        "D0018"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 3.608,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "set_constraints",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 1597,
+      "output_tokens": 242,
+      "estimated_usd": 0.0006988299999999999
+    },
+    {
+      "id": 8,
+      "cart_lines": [
+        [
+          "D2899",
+          2
+        ]
+      ],
+      "cart_total": 572,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2899",
+        "D0479",
+        "D0478",
+        "D1678",
+        "D1095",
+        "D1699"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.224,
+      "tools": [
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 717,
+      "output_tokens": 88,
+      "estimated_usd": 0.00029909
+    },
+    {
+      "id": 9,
+      "cart_lines": [
+        [
+          "D1567",
+          1
+        ]
+      ],
+      "cart_total": 187,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D1567",
+        "D2155",
+        "D1407",
+        "D2623",
+        "D1412",
+        "D1424"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.836,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 733,
+      "output_tokens": 65,
+      "estimated_usd": 0.00028804000000000004
+    },
+    {
+      "id": 10,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2497",
+        "D2329",
+        "D1438",
+        "D0239",
+        "D2493",
+        "D1130"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.009,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 727,
+      "output_tokens": 82,
+      "estimated_usd": 0.00029813
+    },
+    {
+      "id": 11,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.812,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 714,
+      "output_tokens": 36,
+      "estimated_usd": 0.00026118
+    },
+    {
+      "id": 12,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2238",
+        "D0744",
+        "D0430",
+        "D0740",
+        "D1338",
+        "D2087"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.746,
+      "tools": [
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 718,
+      "output_tokens": 44,
+      "estimated_usd": 0.00026818
+    },
+    {
+      "id": 13,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D1354",
+        "D1367",
+        "D0169",
+        "D1363",
+        "D1359",
+        "D0756"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.116,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 732,
+      "output_tokens": 104,
+      "estimated_usd": 0.00031539999999999997
+    },
+    {
+      "id": 14,
+      "cart_lines": [
+        [
+          "D2444",
+          1
+        ]
+      ],
+      "cart_total": 231,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2444",
+        "D2449",
+        "D1838",
+        "D0039",
+        "D1834",
+        "D1826"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.983,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 738,
+      "output_tokens": 121,
+      "estimated_usd": 0.00032945000000000007
+    },
+    {
+      "id": 15,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D1703",
+        "D0522",
+        "D1267",
+        "D1706",
+        "D1854",
+        "D1561"
+      ],
+      "passed": false,
+      "violations": [],
+      "failures": [
+        "dish",
+        "missing_review",
+        "quantity"
+      ],
+      "latency_s": 1.653,
+      "tools": [
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 717,
+      "output_tokens": 75,
+      "estimated_usd": 0.00028986
+    },
+    {
+      "id": 16,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2329",
+        "D1438",
+        "D0845",
+        "D2629",
+        "D2647",
+        "D2039"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.545,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 735,
+      "output_tokens": 77,
+      "estimated_usd": 0.00029722
+    },
+    {
+      "id": 17,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D0723",
+        "D0563",
+        "D2205",
+        "D0701",
+        "D1001",
+        "D2505"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.891,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 727,
+      "output_tokens": 109,
+      "estimated_usd": 0.0003173
+    },
+    {
+      "id": 18,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.172,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 714,
+      "output_tokens": 36,
+      "estimated_usd": 0.00026118
+    },
+    {
+      "id": 19,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2106",
+        "D2718",
+        "D2556",
+        "D1066",
+        "D1054",
+        "D1511"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.202,
+      "tools": [
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 722,
+      "output_tokens": 44,
+      "estimated_usd": 0.0002695
+    },
+    {
+      "id": 20,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D1228",
+        "D1226",
+        "D1238",
+        "D1241",
+        "D0197",
+        "D0179"
+      ],
+      "passed": false,
+      "violations": [],
+      "failures": [
+        "cuisine"
+      ],
+      "latency_s": 1.992,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 726,
+      "output_tokens": 104,
+      "estimated_usd": 0.00031342
+    },
+    {
+      "id": 21,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2001",
+        "D2623",
+        "D0805",
+        "D2609",
+        "D2614",
+        "D0208"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.581,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 738,
+      "output_tokens": 111,
+      "estimated_usd": 0.00032235
+    },
+    {
+      "id": 22,
+      "cart_lines": [
+        [
+          "D0694",
+          2
+        ]
+      ],
+      "cart_total": 818,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D0694",
+        "D1898",
+        "D0695",
+        "D0680",
+        "D2489",
+        "D2490"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.177,
+      "tools": [
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 719,
+      "output_tokens": 88,
+      "estimated_usd": 0.00029975
+    },
+    {
+      "id": 23,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D0723",
+        "D2205",
+        "D1001",
+        "D0553",
+        "D0707",
+        "D1769"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.864,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 735,
+      "output_tokens": 77,
+      "estimated_usd": 0.00029722
+    },
+    {
+      "id": 24,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2238",
+        "D0744",
+        "D0740",
+        "D1338",
+        "D0446",
+        "D2226"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.089,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 727,
+      "output_tokens": 93,
+      "estimated_usd": 0.00030594000000000004
+    },
+    {
+      "id": 25,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.003,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 718,
+      "output_tokens": 33,
+      "estimated_usd": 0.00026037
+    },
+    {
+      "id": 26,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D1229",
+        "D1991",
+        "D2134",
+        "D1677",
+        "D2886",
+        "D2287"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.302,
+      "tools": [
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 716,
+      "output_tokens": 38,
+      "estimated_usd": 0.00026325999999999997
+    },
+    {
+      "id": 27,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2773",
+        "D2760",
+        "D2766",
+        "D2173",
+        "D2759",
+        "D2165"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.2,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 726,
+      "output_tokens": 104,
+      "estimated_usd": 0.00031342
+    },
+    {
+      "id": 28,
+      "cart_lines": [
+        [
+          "D1438",
+          1
+        ]
+      ],
+      "cart_total": 272,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D1438",
+        "D0845",
+        "D2039",
+        "D0238",
+        "D1590",
+        "D0831"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.007,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 740,
+      "output_tokens": 115,
+      "estimated_usd": 0.00032585000000000003
+    },
+    {
+      "id": 29,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D0723",
+        "D0869",
+        "D0416",
+        "D0563",
+        "D2205",
+        "D0701"
+      ],
+      "passed": false,
+      "violations": [],
+      "failures": [
+        "dish",
+        "missing_review",
+        "quantity"
+      ],
+      "latency_s": 1.762,
+      "tools": [
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 719,
+      "output_tokens": 84,
+      "estimated_usd": 0.00029691
+    },
+    {
+      "id": 30,
+      "cart_lines": [
+        [
+          "D2238",
+          1
+        ]
+      ],
+      "cart_total": 341,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2238",
+        "D0744",
+        "D0740",
+        "D1338",
+        "D2234",
+        "D0730"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 2.514,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 735,
+      "output_tokens": 65,
+      "estimated_usd": 0.00028869999999999997
+    },
+    {
+      "id": 31,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2106",
+        "D2718",
+        "D2556",
+        "D1066",
+        "D1054",
+        "D1511"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.554,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 731,
+      "output_tokens": 119,
+      "estimated_usd": 0.00032572000000000005
+    },
+    {
+      "id": 32,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.013,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 712,
+      "output_tokens": 33,
+      "estimated_usd": 0.00025839
+    },
+    {
+      "id": 33,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D1703",
+        "D0522",
+        "D1267",
+        "D1854",
+        "D1567",
+        "D2159"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.095,
+      "tools": [
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 716,
+      "output_tokens": 38,
+      "estimated_usd": 0.00026325999999999997
+    },
+    {
+      "id": 34,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "unavailable",
+      "errors": [],
+      "suggestions": [],
+      "passed": false,
+      "violations": [],
+      "failures": [
+        "cuisine",
+        "no_food"
+      ],
+      "latency_s": 2.144,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 728,
+      "output_tokens": 98,
+      "estimated_usd": 0.00030982
+    },
+    {
+      "id": 35,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D0723",
+        "D2205",
+        "D0701",
+        "D1001",
+        "D0724",
+        "D0707"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.279,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 740,
+      "output_tokens": 150,
+      "estimated_usd": 0.00035070000000000007
+    },
+    {
+      "id": 36,
+      "cart_lines": [
+        [
+          "D0893",
+          2
+        ]
+      ],
+      "cart_total": 456,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D0893",
+        "D0277",
+        "D2697",
+        "D0895",
+        "D1485",
+        "D1029"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.399,
+      "tools": [
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 719,
+      "output_tokens": 88,
+      "estimated_usd": 0.00029975
+    },
+    {
+      "id": 37,
+      "cart_lines": [
+        [
+          "D2106",
+          1
+        ]
+      ],
+      "cart_total": 341,
+      "order_count": 0,
+      "resolution": null,
+      "errors": [],
+      "suggestions": [
+        "D2106",
+        "D2556",
+        "D0769",
+        "D1354",
+        "D0011",
+        "D1367"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.67,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "input_tokens": 739,
+      "output_tokens": 76,
+      "estimated_usd": 0.00029782999999999996
+    },
+    {
+      "id": 38,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D1229",
+        "D2134",
+        "D2886",
+        "D1696",
+        "D1084",
+        "D1676"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.747,
+      "tools": [
+        "set_constraints",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "input_tokens": 725,
+      "output_tokens": 92,
+      "estimated_usd": 0.00030457
+    },
+    {
+      "id": 39,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "clarify",
+      "errors": [],
+      "suggestions": [],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.195,
+      "tools": [
+        "view_cart"
+      ],
+      "input_tokens": 712,
+      "output_tokens": 33,
+      "estimated_usd": 0.00025839
+    },
+    {
+      "id": 40,
+      "cart_lines": [],
+      "cart_total": 0,
+      "order_count": 0,
+      "resolution": "alternative",
+      "errors": [],
+      "suggestions": [
+        "D2497",
+        "D0398",
+        "D2329",
+        "D1438",
+        "D2931",
+        "D0231"
+      ],
+      "passed": true,
+      "violations": [],
+      "failures": [],
+      "latency_s": 1.839,
+      "tools": [
+        "view_cart",
+        "search_restaurants"
+      ],
+      "input_tokens": 718,
+      "output_tokens": 44,
+      "estimated_usd": 0.00026818
+    }
+  ]
+}
