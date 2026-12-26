@@ -15,7 +15,12 @@ def test_voice(server, user, call, width):
         page.add_init_script("""
           window.SpeechRecognition=class {
             start(){ window.rec=this }
+            stop(){ this.stops=(this.stops||0)+1 }
             abort(){ this.aborted=true }
+            result(...parts) {
+              this.onresult({results:parts.map(([transcript,isFinal]) =>
+                Object.assign([{transcript}],{isFinal}))})
+            }
           };
           window.said=[];
           speechSynthesis.speak=u=>said.push(u.text);
@@ -24,13 +29,51 @@ def test_voice(server, user, call, width):
         page.reload()
         field = page.get_by_label("Message Genie")
         mic = page.get_by_label("Dictate message")
+        finish = page.get_by_role("button", name="Stop Recording")
+        field.fill("Please")
         mic.click()
+        assert page.evaluate("rec.continuous && rec.interimResults")
         expect(page.get_by_text("Listening…")).to_be_visible()
+        page.evaluate("rec.result(['Find',true])")
         page.evaluate("rec.onspeechend()")
         expect(page.get_by_text("Processing speech…")).to_be_visible()
+        assert page.evaluate("!rec.aborted && !rec.stops")
+        page.evaluate("rec.result(['Find',true],['vegetable',false])")
+        expect(field).to_have_value("Please Find vegetable")
+        page.evaluate("rec.result(['Find',true],['vegetarian',true],['bir',false])")
+        expect(field).to_have_value("Please Find vegetarian bir")
+        finish.click()
+        assert page.evaluate("rec.stops===1 && !rec.aborted")
+        expect(page.get_by_label("Send")).to_be_disabled()
+        page.evaluate("""() => {
+          for(let i=0;i<2;i++) rec.result(['Find',true],['vegetarian',true],['biryani',true]);
+          rec.onend();
+        }""")
+        expect(field).to_have_value("Please Find vegetarian biryani")
+        expect(field).to_be_editable()
+        expect(page.locator(".mine")).to_have_count(0)
+        mic.click()
+        page.evaluate("rec.result(['discard this',false])")
         page.get_by_label("Cancel dictation").click()
         page.evaluate("rec.onresult({results:[[{transcript:'Confirm order'}]]})")
-        expect(field).to_have_value("")
+        expect(field).to_have_value("Please Find vegetarian biryani")
+        for error, message in [
+            ("no-speech", "No speech detected"),
+            ("network", "Speech network error"),
+        ]:
+            mic.click()
+            page.evaluate("error=>rec.onerror({error})", error)
+            expect(page.get_by_text(message, exact=False)).to_be_visible()
+        if width == 1280:
+            mic.click()
+            expect(page.get_by_text("Finishing recording…")).to_be_visible(
+                timeout=12000
+            )
+            page.evaluate("rec.onend()")
+            expect(
+                page.get_by_text("Recording stopped after silence", exact=False)
+            ).to_be_visible()
+        field.fill("")
         mic.click()
         page.evaluate("rec.onerror({error:'not-allowed'})")
         expect(
@@ -38,6 +81,7 @@ def test_voice(server, user, call, width):
         ).to_be_visible()
         mic.click()
         page.evaluate("rec.onresult({results:[[{transcript:'Confirm order'}]]})")
+        page.evaluate("rec.onend()")
         expect(field).to_have_value("Confirm order")
         expect(page.locator(".mine")).to_have_count(0)
         field.fill("View cart")
